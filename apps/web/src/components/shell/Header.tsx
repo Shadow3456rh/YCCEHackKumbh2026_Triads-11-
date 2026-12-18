@@ -5,7 +5,6 @@ import { Menu, RefreshCw } from "lucide-react";
 import {
   REGION_CONTEXT_OPTIONS,
   useAtlas,
-  type AcquisitionMode,
 } from "@/lib/state/atlas-context";
 import { getNavItemByPathname } from "./nav-items";
 
@@ -16,8 +15,6 @@ export function Header() {
     regionId,
     setRegionId,
     customRegion,
-    mode,
-    setMode,
     selectedScene,
     selectedDate,
     setMobileNavOpen,
@@ -82,36 +79,6 @@ export function Header() {
                 <option value={customRegion.id}>{customRegion.label}</option>
               )}
             </select>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Acquisition mode"
-            className="inline-flex h-8 rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
-          >
-            {(["live", "local"] as AcquisitionMode[]).map((item) => {
-              const active = mode === item;
-              const modeHint =
-                item === "live"
-                  ? "Search online satellite catalogs"
-                  : "Add offline image files from this computer";
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => setMode(item)}
-                  aria-pressed={active}
-                  title={modeHint}
-                  className={`rounded-md px-2.5 font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
-                    active
-                      ? "bg-atlas-primary text-white shadow-sm"
-                      : "text-atlas-muted hover:text-atlas-text"
-                  }`}
-                >
-                  {item}
-                </button>
-              );
-            })}
           </div>
 
           <div

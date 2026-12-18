@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Database,
   FileBarChart2,
@@ -31,7 +31,7 @@ function NavIcon({ id }: { id: NavItem["id"] }) {
 
 function OrbitalMark() {
   return (
-    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid shadow-[0_0_14px_rgba(56,189,248,0.22)]">
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid">
       <svg
         width="20"
         height="20"
@@ -116,32 +116,50 @@ function SidebarContent({
     (emitSource?.status === "available" || emitScenes.length > 0);
 
   return (
-    <div className="flex h-full flex-col justify-between bg-atlas-spaceDeep bg-[radial-gradient(ellipse_at_top_left,rgba(56,189,248,0.16),transparent_58%)] text-white">
+    <div className="flex min-h-full flex-col justify-between bg-atlas-spaceDeep bg-[radial-gradient(ellipse_at_top_left,rgba(56,189,248,0.16),transparent_58%)] text-white">
       <div>
         <div
           className={`flex h-16 items-center border-b border-atlas-spaceBorder px-3 ${
             collapsed ? "justify-center" : "justify-between"
           }`}
         >
-          <Link
-            href="/"
-            onClick={onNavigate}
-            aria-label="SpectraEarth Overview"
-            title="SpectraEarth"
-            className="flex items-center gap-2.5 rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
-          >
-            <OrbitalMark />
-            {!collapsed && (
-              <div className="leading-tight">
-                <span className="block font-heading text-sm font-semibold tracking-tight text-white">
-                  SpectraEarth
-                </span>
-                <span className="block font-mono text-[10px] uppercase tracking-wider text-sky-300/80">
-                  SDG-01 Atlas
-                </span>
-              </div>
-            )}
-          </Link>
+          {collapsed && !mobileCloseButton ? (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-expanded={false}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="group relative inline-flex h-8 w-8 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
+            >
+              <span className="transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0">
+                <OrbitalMark />
+              </span>
+              <span className="absolute inset-0 flex items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid text-slate-200 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+            <Link
+              href="/"
+              onClick={onNavigate}
+              aria-label="SpectraEarth Overview"
+              title="SpectraEarth"
+              className="flex items-center gap-2.5 rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
+            >
+              <OrbitalMark />
+              {!collapsed && (
+                <div className="leading-tight">
+                  <span className="block font-heading text-sm font-semibold tracking-tight text-white">
+                    SpectraEarth
+                  </span>
+                  <span className="block font-mono text-[10px] uppercase tracking-wider text-sky-300/80">
+                    SDG-01 Atlas
+                  </span>
+                </div>
+              )}
+            </Link>
+          )}
 
           {mobileCloseButton ? (
             <button
@@ -167,21 +185,6 @@ function SidebarContent({
             )
           )}
         </div>
-
-        {!mobileCloseButton && collapsed && (
-          <div className="flex justify-center border-b border-atlas-spaceBorder py-2">
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-expanded={false}
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-spaceBorder text-slate-300 transition-colors hover:bg-atlas-spaceMid hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
-            >
-              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
 
         <nav aria-label="Primary navigation" className="space-y-1 p-2.5">
           {ATLAS_NAV_ITEMS.map((item) => {
@@ -294,8 +297,33 @@ function SidebarContent({
   );
 }
 
+const MIN_SIDEBAR_WIDTH = 220;
+const MAX_SIDEBAR_WIDTH = 340;
+const DEFAULT_SIDEBAR_WIDTH = 260;
+
 export function Sidebar() {
   const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = useAtlas();
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [isResizing, setIsResizing] = useState(false);
+
+  useEffect(() => {
+    if (!isResizing) return;
+    const onMouseMove = (event: MouseEvent) => {
+      const clamped = Math.min(
+        MAX_SIDEBAR_WIDTH,
+        Math.max(MIN_SIDEBAR_WIDTH, event.clientX),
+      );
+      setSidebarWidth(clamped);
+    };
+    const onMouseUp = () => setIsResizing(false);
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [isResizing]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -312,13 +340,35 @@ export function Sidebar() {
     <>
       <aside
         aria-label="Workspace sidebar"
-        className={`hidden shrink-0 border-r border-atlas-spaceBorder bg-atlas-spaceDeep transition-[width] duration-150 lg:block ${
-          sidebarCollapsed ? "w-16" : "w-[238px]"
-        }`}
+        style={sidebarCollapsed ? undefined : { width: `${sidebarWidth}px` }}
+        className={`sticky top-0 hidden h-screen max-h-screen shrink-0 overflow-y-auto overflow-x-hidden border-r border-atlas-spaceBorder bg-atlas-spaceDeep lg:block ${
+          isResizing ? "" : "transition-[width] duration-150"
+        } ${sidebarCollapsed ? "w-16" : ""}`}
       >
-        <div className="sticky top-0 h-screen">
-          <SidebarContent collapsed={sidebarCollapsed} />
-        </div>
+        <SidebarContent collapsed={sidebarCollapsed} />
+        {!sidebarCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setIsResizing(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") {
+                setSidebarWidth((w) => Math.max(MIN_SIDEBAR_WIDTH, w - 12));
+              } else if (e.key === "ArrowRight") {
+                setSidebarWidth((w) => Math.min(MAX_SIDEBAR_WIDTH, w + 12));
+              }
+            }}
+            className="absolute inset-y-0 right-0 z-20 w-1.5 cursor-col-resize transition-colors hover:bg-atlas-spaceGlow/40 focus-visible:bg-atlas-spaceGlow/60 focus-visible:outline-none"
+          />
+        )}
       </aside>
 
       {mobileNavOpen && (
