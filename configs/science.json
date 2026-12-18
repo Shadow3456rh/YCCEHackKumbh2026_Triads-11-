@@ -1,0 +1,114 @@
+{
+  "config_version": "0.4.0-dev-initial",
+  "scl_policy": {
+    "excluded_nodata": [0, 1],
+    "excluded_cloud": [8, 9, 10],
+    "excluded_shadow": [2, 3],
+    "excluded_water": [6],
+    "excluded_snow_ice": [11],
+    "eligible_land_classes": [4, 5, 7]
+  },
+  "emit_water_vapor_exclusion_nm": [
+    [1340.0, 1450.0],
+    [1790.0, 1960.0],
+    [2450.0, 2550.0]
+  ],
+  "emit_bandpass_windows_nm": {
+    "blue": {
+      "range_nm": [455.0, 515.0],
+      "rationale": "Visible blue reflectance separates bright urban roofs and atmospheric scattering from foliage."
+    },
+    "green": {
+      "range_nm": [540.0, 580.0],
+      "rationale": "Green peak reflects chlorophyll absorption minimum around 550 nm."
+    },
+    "red": {
+      "range_nm": [650.0, 680.0],
+      "rationale": "Chlorophyll-a absorption trough; increases early under foliar stress."
+    },
+    "red_edge_low": {
+      "range_nm": [695.0, 715.0],
+      "rationale": "Lower red-edge inflection sensitive to chlorophyll content decline (Sentinel-2 B05 analog)."
+    },
+    "red_edge_high": {
+      "range_nm": [735.0, 755.0],
+      "rationale": "Upper red-edge shoulder for red-edge slope computation."
+    },
+    "nir": {
+      "range_nm": [835.0, 880.0],
+      "rationale": "Mesophyll cellular NIR plateau (Sentinel-2 B08/B8A analog)."
+    },
+    "swir1": {
+      "range_nm": [1565.0, 1655.0],
+      "rationale": "Canopy leaf-water absorption sensitive band outside 1400 nm H2O band (Sentinel-2 B11 analog)."
+    },
+    "swir2": {
+      "range_nm": [2100.0, 2280.0],
+      "rationale": "Dry-matter / soil-mineral SWIR2 region outside 1900 nm H2O band (Sentinel-2 B12 analog)."
+    }
+  },
+  "confounders": {
+    "bright_roof": {
+      "blue_min": 0.16,
+      "red_min": 0.15,
+      "visible_mean_min": 0.18,
+      "swir1_min": 0.16,
+      "ndvi_max": 0.22,
+      "historical_crop_ndvi_min": 0.35
+    },
+    "bare_soil": {
+      "ndvi_max": 0.20,
+      "ndre_max": 0.16,
+      "bsi_min": 0.05,
+      "historical_crop_ndvi_min": 0.35
+    }
+  },
+  "healthy_vegetation_reference": {
+    "sentinel2": {
+      "bands": ["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12"],
+      "reflectance": [0.035, 0.065, 0.040, 0.110, 0.270, 0.350, 0.390, 0.405, 0.185, 0.085]
+    },
+    "emit_anchors": {
+      "wavelengths_nm": [490.0, 560.0, 665.0, 705.0, 740.0, 783.0, 842.0, 865.0, 1100.0, 1250.0, 1610.0, 2190.0],
+      "reflectance": [0.035, 0.065, 0.040, 0.110, 0.270, 0.350, 0.390, 0.405, 0.410, 0.350, 0.185, 0.085]
+    },
+    "min_valid_bands_sentinel2": 4,
+    "min_valid_bands_emit": 12
+  },
+  "naive_baseline": {
+    "name": "single_band_red_threshold_v1",
+    "band": "B04",
+    "emit_window": "red",
+    "threshold": 0.12,
+    "operator": ">="
+  },
+  "severity": {
+    "weights": {
+      "ndvi_deficit": 0.25,
+      "ndre_deficit": 0.30,
+      "ndmi_deficit": 0.25,
+      "sam_norm": 0.20
+    },
+    "reference_targets": {
+      "ndvi_healthy": 0.65,
+      "ndvi_stressed": 0.20,
+      "ndre_healthy": 0.45,
+      "ndre_stressed": 0.12,
+      "ndmi_healthy": 0.35,
+      "ndmi_stressed": -0.05,
+      "sam_max_rad": 0.60
+    },
+    "thresholds": {
+      "healthy_max": 0.25,
+      "mild_max": 0.45,
+      "moderate_max": 0.70
+    },
+    "categories": {
+      "0": "unknown",
+      "1": "healthy",
+      "2": "mild",
+      "3": "moderate",
+      "4": "severe"
+    }
+  }
+}

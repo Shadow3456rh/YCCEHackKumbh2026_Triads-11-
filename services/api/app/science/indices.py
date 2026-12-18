@@ -1,0 +1,174 @@
+"""Calibrated spectral indices and EMIT bandpass feature calculations."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from app.science.config import load_science_config
+
+
+@dataclass
+class SpectralIndices:
+    """Computed 2D float32 vegetation and soil spectral indices (NaN where invalid)."""
+
+    ndvi: np.ndarray
+    ndre: np.ndarray
+    ndmi: np.ndarray
+    ci_red_edge: np.ndarray
+    bsi: np.ndarray
+    red_edge_slope: np.ndarray | None = None
+
+
+def safe_norm_diff(a: np.ndarray, b: np.ndarray, *, eps: float = 1e-6) -> np.ndarray:
+    """Compute (a - b) / (a + b) safely, returning NaN for non-finite or zero-sum pixels."""
+    a_f = np.asarray(a, dtype=np.float64)
+    b_f = np.asarray(b, dtype=np.float64)
+    num = a_f - b_f
+    den = a_f + b_f
+    valid = np.isfinite(a_f) & np.isfinite(b_f) & (np.abs(den) > eps)
+    out = np.full(a_f.shape, np.nan, dtype=np.float32)
+    if valid.any():
+        out[valid] = (num[valid] / den[valid]).astype(np.float32)
+    return out
+
+
+def safe_ratio_minus_one(a: np.ndarray, b: np.ndarray, *, eps: float = 1e-4) -> np.ndarray:
+    """Compute (a / b) - 1 safely for red-edge chlorophyll index."""
+    a_f = np.asarray(a, dtype=np.float64)
+    b_f = np.asarray(b, dtype=np.float64)
+    valid = np.isfinite(a_f) & np.isfinite(b_f) & (b_f > eps)
+    out = np.full(a_f.shape, np.nan, dtype=np.float32)
+    if valid.any():
+        out[valid] = ((a_f[valid] / b_f[valid]) - 1.0).astype(np.float32)
+    return out
+
+
+def _empty_nan(shape: tuple[int, int]) -> np.ndarray:
+    return np.full(shape, np.nan, dtype=np.float32)
+
+
+def compute_sentinel2_indices(
+    cube_bip: np.ndarray,
+    band_names: list[str],
+) -> SpectralIndices:
+    """Compute NDVI, NDRE, NDMI, CI_red_edge, and BSI from calibrated Sentinel-2 L2A bands."""
+    h, w, _ = cube_bip.shape
+    idx_map = {name: i for i, name in enumerate(band_names)}
+
+    def _band(name: str) -> np.ndarray | None:
+        pos = idx_map.get(name)
+        return cube_bip[:, :, pos] if pos is not None else None
+
+    b02 = _band("B02")
+    b04 = _band("B04")
+    b05 = _band("B05")
+    b08 = _band("B08")
+    b8a = _band("B8A")
+    b11 = _band("B11")
+
+    ndvi = safe_norm_diff(b08, b04) if (b08 is not None and b04 is not None) else _empty_nan((h, w))
+    ndre = safe_norm_diff(b8a, b05) if (b8a is not None and b05 is not None) else _empty_nan((h, w))
+    ndmi = safe_norm_diff(b8a, b11) if (b8a is not None and b11 is not None) else _empty_nan((h, w))
+    ci_re = (
+        safe_ratio_minus_one(b8a, b05)
+        if (b8a is not None and b05 is not None)
+        else _empty_nan((h, w))
+    )
+
+    if b11 is not None and b04 is not None and b08 is not None and b02 is not None:
+        bsi_num = b11.astype(np.float64) + b04.astype(np.float64)
+        bsi_den = b08.astype(np.float64) + b02.astype(np.float64)
+        bsi = safe_norm_diff(bsi_num, bsi_den)
+    else:
+        bsi = _empty_nan((h, w))
+
+    return SpectralIndices(
+        ndvi=ndvi,
+        ndre=ndre,
+        ndmi=ndmi,
+        ci_red_edge=ci_re,
+        bsi=bsi,
+        red_edge_slope=None,
+    )
+
+
+def aggregate_emit_window(
+    cube_bip: np.ndarray,
+    wavelengths_nm: list[float],
+    valid_band_mask: np.ndarray,
+    window_nm: tuple[float, float],
+) -> tuple[np.ndarray, float | None]:
+    """Average valid EMIT wavelengths inside [low_nm, high_nm]; returns (2D array, mean_nm)."""
+    h, w, _ = cube_bip.shape
+    wl = np.asarray(wavelengths_nm, dtype=np.float64)
+    in_win = valid_band_mask & (wl >= window_nm[0]) & (wl <= window_nm[1])
+    if not in_win.any():
+        return _empty_nan((h, w)), None
+
+    sub = cube_bip[:, :, in_win].astype(np.float64, copy=False)
+    finite = np.isfinite(sub)
+    counts = finite.sum(axis=2)
+    summed = np.where(finite, sub, 0.0).sum(axis=2)
+    out = np.full((h, w), np.nan, dtype=np.float32)
+    ok = counts > 0
+    if ok.any():
+        out[ok] = (summed[ok] / counts[ok]).astype(np.float32)
+    mean_nm = float(wl[in_win].mean())
+    return out, mean_nm
+
+
+def compute_emit_indices(
+    cube_bip: np.ndarray,
+    wavelengths_nm: list[float],
+    valid_band_mask: np.ndarray,
+) -> SpectralIndices:
+    """Compute bandpass-aggregated NDVI, NDRE, NDMI, CI_red_edge, BSI, and red-edge slope."""
+    cfg = load_science_config()["emit_bandpass_windows_nm"]
+    h, w, _ = cube_bip.shape
+
+    blue, _ = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["blue"]["range_nm"])
+    )
+    red, _ = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["red"]["range_nm"])
+    )
+    re_low, re_low_nm = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["red_edge_low"]["range_nm"])
+    )
+    re_high, re_high_nm = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["red_edge_high"]["range_nm"])
+    )
+    nir, _ = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["nir"]["range_nm"])
+    )
+    swir1, _ = aggregate_emit_window(
+        cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["swir1"]["range_nm"])
+    )
+
+    ndvi = safe_norm_diff(nir, red)
+    ndre = safe_norm_diff(nir, re_low)
+    ndmi = safe_norm_diff(nir, swir1)
+    ci_re = safe_ratio_minus_one(nir, re_low)
+    bsi = safe_norm_diff(
+        swir1.astype(np.float64) + red.astype(np.float64),
+        nir.astype(np.float64) + blue.astype(np.float64),
+    )
+
+    red_edge_slope = _empty_nan((h, w))
+    if re_low_nm is not None and re_high_nm is not None and (re_high_nm - re_low_nm) > 1.0:
+        valid_slope = np.isfinite(re_high) & np.isfinite(re_low)
+        if valid_slope.any():
+            red_edge_slope[valid_slope] = (
+                (re_high[valid_slope] - re_low[valid_slope]) / (re_high_nm - re_low_nm)
+            ).astype(np.float32)
+
+    return SpectralIndices(
+        ndvi=ndvi,
+        ndre=ndre,
+        ndmi=ndmi,
+        ci_red_edge=ci_re,
+        bsi=bsi,
+        red_edge_slope=red_edge_slope,
+    )
