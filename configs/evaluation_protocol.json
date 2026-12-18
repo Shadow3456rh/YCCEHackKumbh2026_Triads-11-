@@ -1,0 +1,38 @@
+{
+  "protocol_version": "1.0.0-frozen",
+  "seed": 42,
+  "science_config_version": "0.5.0-dev-frozen",
+  "comparators": {
+    "confounder_baseline": "single_band_red_threshold_v1",
+    "rgb_lead_time_baseline": "rgb_exg_anomaly_v1"
+  },
+  "event_definition": {
+    "persistence_consecutive_obs": 2,
+    "spectral_alert_severity_0_100_min": 35.0,
+    "rgb_alert_delta_exg_max": -0.04,
+    "rgb_min_ref_exg": 0.03,
+    "require_matched_footprint_dates_and_masks": true
+  },
+  "lead_time_metric": {
+    "definition": "rgb_alert_date - spectral_alert_date in days",
+    "positive_means": "spectral detector alerted earlier than RGB-only baseline",
+    "negative_means": "RGB-only baseline alerted earlier than spectral detector",
+    "outcome_classes": [
+      "matched_lead",
+      "spectral_only_rgb_censored",
+      "rgb_only_spectral_missed",
+      "both_missed",
+      "insufficient_history"
+    ]
+  },
+  "leakage_guards": {
+    "causal_reference_strictly_past": true,
+    "blind_split_read_only": true,
+    "labels_excluded_from_solver_inputs": true
+  },
+  "absent_ground_truth": [
+    "In-situ field-scouted crop stress start/end dates for Nagpur-Wardha, Ludhiana, and Indore regions",
+    "Verified crop-type polygon boundaries separating cotton, citrus, wheat, and fallow fields",
+    "Independent polygon labels for roofs/quarries vs bare soil on held-out dates"
+  ]
+}

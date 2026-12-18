@@ -1,0 +1,48 @@
+{
+  "manifest_version": "1.0.0",
+  "seed": 42,
+  "splits": {
+    "dev": {
+      "read_only_blind": false,
+      "region": "Nagpur-Wardha Cotton & Citrus Belt, Maharashtra",
+      "aoi_bbox": [78.90, 21.05, 78.93, 21.08],
+      "date_range": ["2025-11-01", "2026-01-20"],
+      "sensor": "sentinel2",
+      "scene_ids": [
+        "sentinel2:S2C_MSIL2A_20260110T052211_R062_T44QKJ_20260110T082921",
+        "sentinel2:S2B_MSIL2A_20260112T051059_R019_T44QKJ_20260112T073848",
+        "sentinel2:S2B_MSIL2A_20260115T052049_R062_T44QKJ_20260115T085642"
+      ],
+      "note": "Used exclusively for dev calibration, temporal diagnostics, and threshold freezing."
+    },
+    "held_out": {
+      "read_only_blind": true,
+      "regions": [
+        {
+          "name": "Ludhiana / Doaba Agricultural Belt, Punjab",
+          "aoi_bbox": [75.40, 30.65, 75.80, 31.10],
+          "date_range": ["2023-01-01", "2025-12-31"],
+          "scene_ids": [
+            "emit:EMIT_L2A_RFL_001_20230127T085128_2302706_014",
+            "sentinel2:S2C_MSIL2A_20251227T054241_R005_T43REQ_20251227T092116"
+          ]
+        },
+        {
+          "name": "Indore / Malwa Cropland, Madhya Pradesh",
+          "aoi_bbox": [75.50, 22.30, 76.10, 22.70],
+          "date_range": ["2023-01-01", "2025-12-31"],
+          "scene_ids": [
+            "emit:EMIT_L2A_RFL_001_20230218T085901_2304906_045",
+            "sentinel2:S2B_MSIL2A_20251229T053139_R105_T43QFF_20251229T075410"
+          ]
+        }
+      ],
+      "note": "Disjoint geographic fields/scenes reserved read-only for Phase 10 evaluation; never accessed by fitting or calibration code."
+    }
+  },
+  "independent_label_status": {
+    "external_field_labels_present": false,
+    "manual_confounder_labels_present": false,
+    "remediation": "Document absence honestly in EVAL_REPORT.md until verified manual/external polygons are supplied."
+  }
+}
