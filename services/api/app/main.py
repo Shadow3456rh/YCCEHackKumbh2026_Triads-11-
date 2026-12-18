@@ -18,6 +18,7 @@ from app.providers.emit import EmitProvider
 from app.providers.local import LocalDatasetProvider
 from app.providers.sentinel2 import Sentinel2Provider
 from app.registry.store import RegistryStore
+from app.reports.aggregator import ReportService
 from app.schemas.health import HealthResponse, ReadinessResponse, SourceStatus
 from app.schemas.scenes import SensorType
 from app.storage.cube_store import CubeStore
@@ -50,6 +51,7 @@ def create_app(
     normalizer = SceneNormalizer(settings=cfg, registry=registry, cube_store=cube_store)
     runtime_service = RuntimeAnalysisService(settings=cfg, registry=registry, cube_store=cube_store)
     tile_service = TileService(settings=cfg, registry=registry, cube_store=cube_store)
+    report_service = ReportService(settings=cfg, registry=registry, cube_store=cube_store)
     job_manager = JobManager(registry=registry, providers=providers, settings=cfg)
 
     app = FastAPI(
@@ -65,6 +67,7 @@ def create_app(
     app.state.normalizer = normalizer
     app.state.runtime_service = runtime_service
     app.state.tile_service = tile_service
+    app.state.report_service = report_service
     app.state.job_manager = job_manager
 
     app.add_middleware(
