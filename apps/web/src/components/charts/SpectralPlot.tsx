@@ -181,9 +181,9 @@ export const SpectralPlot = memo(function SpectralPlot({
 
     const zoneMarkers = [
       { label: "Visible", wl: 550 },
-      { label: "Red Edge", wl: 740 },
-      { label: "NIR", wl: 880 },
-      { label: "SWIR Water", wl: 1750 },
+      { label: "Early Stress", wl: 740 },
+      { label: "Leaf Health", wl: 880 },
+      { label: "Water", wl: 1750 },
     ]
       .filter((z) => z.wl >= minWl + 30 && z.wl <= maxWl - 40)
       .map((z) => ({ label: z.label, x: scaleX(z.wl) }));
@@ -218,12 +218,11 @@ export const SpectralPlot = memo(function SpectralPlot({
       <div
         data-testid="spectral-plot-empty"
         data-request-id={requestId}
-        className="flex h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted"
+        className="flex h-[220px] flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted"
       >
-        <p className="font-medium text-atlas-text">No spectrum loaded</p>
+        <p className="font-medium text-atlas-text">No spot selected</p>
         <p className="mt-1 max-w-sm">
-          Click a covered pixel or enter Lon/Lat to view calibrated band
-          reflectance.
+          Click any field on the map to see its crop light curve.
         </p>
       </div>
     );
@@ -238,19 +237,17 @@ export const SpectralPlot = memo(function SpectralPlot({
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-medium text-atlas-text">
-          {sensor === "sentinel2"
-            ? "Sentinel-2 L2A Reflectance (12 bands)"
-            : "NASA EMIT L2A Reflectance"}
+          Plant Light Curve
         </span>
         <div className="flex flex-wrap items-center gap-3 text-atlas-muted">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-0.5 w-3 bg-atlas-primary" />
-            <span>Your Pixel</span>
+            <span>This Spot</span>
           </span>
           {reference && (
             <span className="inline-flex items-center gap-1">
               <span className="inline-block h-0.5 w-3 border-t border-dashed border-atlas-muted" />
-              <span>Healthy Crop Ref</span>
+              <span>Healthy Crop</span>
             </span>
           )}
           <button
@@ -367,7 +364,7 @@ export const SpectralPlot = memo(function SpectralPlot({
           fontSize="10"
           className="fill-atlas-muted"
         >
-          Wavelength (nm)
+          Light Wavelength (nm)
         </text>
         <text
           x={14}
@@ -377,7 +374,7 @@ export const SpectralPlot = memo(function SpectralPlot({
           transform={`rotate(-90 14 ${MARGIN.top + INNER_H / 2})`}
           className="fill-atlas-muted"
         >
-          Reflectance (unitless)
+          Reflected Light
         </text>
 
         {/* Reference curve */}
@@ -484,11 +481,10 @@ export const SpectralPlot = memo(function SpectralPlot({
         {activeSample && activeBandInfo ? (
           <div className="space-y-0.5">
             <span className="tabular-mono block font-medium text-atlas-text">
-              {activeSample.band_id} · {activeBandInfo.zone} ({activeSample.wavelength_nm} nm):{" "}
+              {activeSample.band_id} · {activeBandInfo.zone}:{" "}
               {activeSample.reflectance !== null
                 ? activeSample.reflectance.toFixed(4)
-                : "unavailable"}{" "}
-              [{activeSample.quality_flags.join(", ") || "ok"}]
+                : "unavailable"}
             </span>
             <span className="block text-[10px] text-atlas-muted">
               {activeBandInfo.meaning}
@@ -496,14 +492,12 @@ export const SpectralPlot = memo(function SpectralPlot({
           </div>
         ) : (
           <span className="text-atlas-muted">
-            {sensor === "sentinel2"
-              ? "Hover any of the 12 blue dots to see what that light band tells us."
-              : "Hover a point to inspect band quality."}
+            Hover any blue dot to see what that color band shows.
           </span>
         )}
         <span className="tabular-mono text-atlas-muted">
           {geometry.plottedSamples.filter((p) => p.valid).length}/
-          {geometry.plottedSamples.length} valid bands
+          {geometry.plottedSamples.length} clear bands
         </span>
       </div>
 
@@ -513,16 +507,16 @@ export const SpectralPlot = memo(function SpectralPlot({
             Quick Guide: Reading the Plant Light Curve
           </p>
           <p>
-            <strong className="text-atlas-text">1. Visible Dip (490–665 nm):</strong>{" "}
-            Healthy leaves absorb red light for photosynthesis, so the blue line stays low here.
+            <strong className="text-atlas-text">1. Left Side Low:</strong>{" "}
+            Healthy green leaves absorb visible red light to grow, so the blue line stays low.
           </p>
           <p>
-            <strong className="text-atlas-text">2. Steep Red-Edge Jump (705–865 nm):</strong>{" "}
-            Healthy leaf cells bounce Near-Infrared (NIR) light upward sharply. A flatter jump means weaker canopy vigor.
+            <strong className="text-atlas-text">2. Sharp Middle Rise:</strong>{" "}
+            Healthy leaves bounce invisible leaf-health light strongly upward. A smaller jump means weaker growth.
           </p>
           <p>
-            <strong className="text-atlas-text">3. SWIR Moisture Dip (1610–2190 nm):</strong>{" "}
-            Water inside leaves absorbs SWIR light; if the right side rises above the dashed healthy curve, crops may be drying out.
+            <strong className="text-atlas-text">3. Right Side Dip:</strong>{" "}
+            Water inside leaves absorbs light on the right. If the blue line rises above the dashed line, crops may be dry.
           </p>
         </div>
       )}

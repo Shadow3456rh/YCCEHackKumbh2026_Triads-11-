@@ -15,12 +15,16 @@ import {
   type ReportScopeType,
 } from "@/lib/api/reports";
 import {
+  formatIndicatorPlain,
   formatMetric,
+  formatRegionDisplay,
   formatSceneOptionLabel,
+  formatSensorName,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
 } from "@/lib/formatters";
+import { formatExclusionLabel } from "@/lib/science/plain-language";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 export function DistrictReportsView() {
@@ -193,11 +197,11 @@ export function DistrictReportsView() {
           <div className="space-y-1 text-xs">
             <h2 className="font-heading text-base font-semibold text-atlas-text">
               {selectedRegion
-                ? `${selectedRegion.label} (${selectedRegion.stateName})`
-                : "AOI & District Impact Report"}
+                ? formatRegionDisplay(selectedRegion)
+                : "Crop Health Report"}
             </h2>
             <p className="text-atlas-muted">
-              Computed from satellite cubes and confounder masks.
+              Crop area totals, health breakdown, and top spots to check.
             </p>
           </div>
 
@@ -223,14 +227,14 @@ export function DistrictReportsView() {
 
         <div className="grid grid-cols-1 gap-2.5 border-t border-atlas-border pt-3 text-xs sm:grid-cols-4">
           <label className="space-y-1">
-            <span className="text-atlas-muted">Target Scene</span>
+            <span className="text-atlas-muted">Satellite Scene</span>
             <select
               aria-label="Report target scene"
               value={selectedSceneId ?? ""}
               onChange={(e) => selectScene(e.target.value || null)}
               className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
             >
-              <option value="">Select a prepared scene</option>
+              <option value="">Choose a ready scene</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
                   {formatSceneOptionLabel(scene)}
@@ -240,7 +244,7 @@ export function DistrictReportsView() {
           </label>
 
           <label className="space-y-1">
-            <span className="text-atlas-muted">Geometry Scope</span>
+            <span className="text-atlas-muted">Area Type</span>
             <select
               aria-label="Report geometry scope"
               value={scopeType}
@@ -249,14 +253,14 @@ export function DistrictReportsView() {
               }
               className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
             >
-              <option value="user_aoi">User-Selected AOI</option>
-              <option value="farm_polygon">Farm Polygon</option>
-              <option value="verified_district">Verified District Boundary</option>
+              <option value="user_aoi">Selected Map Area</option>
+              <option value="farm_polygon">Farm Boundary</option>
+              <option value="verified_district">District Boundary</option>
             </select>
           </label>
 
           <label className="space-y-1">
-            <span className="text-atlas-muted">Region / District Label</span>
+            <span className="text-atlas-muted">Area Name</span>
             <input
               type="text"
               aria-label="Region label"
@@ -268,11 +272,11 @@ export function DistrictReportsView() {
 
           {scopeType === "verified_district" && (
             <label className="space-y-1">
-              <span className="text-atlas-muted">Verified Boundary Source</span>
+              <span className="text-atlas-muted">Boundary Source</span>
               <input
                 type="text"
                 aria-label="Verified boundary source"
-                placeholder="e.g. LGD Census / GeoBoundaries v6"
+                placeholder="e.g. Census District Map"
                 value={boundarySource}
                 onChange={(e) => setBoundarySource(e.target.value)}
                 className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
@@ -317,13 +321,18 @@ export function DistrictReportsView() {
           <section className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-atlas-text">
-                Action Brief ({report.provenance.generator_mode})
+                Field Summary
               </span>
               <span className="tabular-mono text-[11px] text-atlas-muted">
-                {report.report_id} · Computed in {report.timing_ms.toFixed(1)} ms
+                Ready in {report.timing_ms.toFixed(0)} ms
               </span>
             </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-atlas-text">
+            <p className="mt-1.5 text-sm font-medium leading-relaxed text-atlas-text">
+              {ab.analyzed_agricultural_area_ha.toFixed(1)} ha of cropland checked —{" "}
+              {ab.total_potential_stress_area_ha.toFixed(1)} ha shows stress and{" "}
+              {ab.severe_stress_area_ha.toFixed(1)} ha needs priority inspection.
+            </p>
+            <p className="mt-1 text-xs text-atlas-muted">
               {report.headline_summary}
             </p>
           </section>
@@ -334,47 +343,43 @@ export function DistrictReportsView() {
             className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
           >
             <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
-              <p className="text-atlas-muted">Analyzed Agricultural Area</p>
+              <p className="text-atlas-muted">Crop Area Checked</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.analyzed_agricultural_area_ha.toFixed(1)} ha
               </p>
               <p className="tabular-mono mt-1 text-atlas-muted">
-                {ab.eligible_pixels.toLocaleString()} /{" "}
-                {ab.total_clipped_pixels.toLocaleString()} eligible px (
-                {ab.eligible_coverage_pct_of_observed.toFixed(1)}%)
+                {ab.eligible_coverage_pct_of_observed.toFixed(1)}% of clear land
               </p>
             </div>
 
             <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
-              <p className="text-atlas-muted">Potential Stress Area</p>
+              <p className="text-atlas-muted">Stressed Crop Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.total_potential_stress_area_ha.toFixed(1)} ha
               </p>
               <p className="tabular-mono mt-1 text-atlas-muted">
-                {ab.potential_stress_pct_of_eligible.toFixed(1)}% of eligible ·
-                Severe: {ab.severe_stress_area_ha.toFixed(1)} ha
+                {ab.potential_stress_pct_of_eligible.toFixed(1)}% of crop · High stress{" "}
+                {ab.severe_stress_area_ha.toFixed(1)} ha
               </p>
             </div>
 
             <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
-              <p className="text-atlas-muted">Valid vs Excluded Coverage</p>
+              <p className="text-atlas-muted">Clear Sky Land</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
-                {ab.usable_coverage_pct_of_observed.toFixed(1)}% valid
+                {ab.usable_coverage_pct_of_observed.toFixed(1)}% clear
               </p>
               <p className="tabular-mono mt-1 text-atlas-muted">
-                {ab.excluded_or_unknown_area_ha.toFixed(1)} ha excluded (
-                {ab.excluded_pixels.toLocaleString()} px)
+                {ab.excluded_or_unknown_area_ha.toFixed(1)} ha skipped
               </p>
             </div>
 
             <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
-              <p className="text-atlas-muted">Region &amp; Unobserved Extent</p>
+              <p className="text-atlas-muted">Total Selected Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
-                {ab.total_region_area_ha.toFixed(1)} ha total
+                {ab.total_region_area_ha.toFixed(1)} ha
               </p>
               <p className="tabular-mono mt-1 text-atlas-muted">
-                Outside scene: {ab.unobserved_outside_scene_area_ha.toFixed(1)}{" "}
-                ha · {ab.reconciliation_ok ? "Reconciled" : "Check"}
+                Outside image: {ab.unobserved_outside_scene_area_ha.toFixed(1)} ha
               </p>
             </div>
           </section>
@@ -387,36 +392,35 @@ export function DistrictReportsView() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                  Date-to-Date Change (
+                  Change Over Time ·{" "}
                   {report.temporal_delta.baseline_acquired_at.slice(0, 10)} →{" "}
-                  {report.temporal_delta.target_acquired_at.slice(0, 10)} UTC)
+                  {report.temporal_delta.target_acquired_at.slice(0, 10)}
                 </h3>
                 <span className="tabular-mono text-atlas-muted">
-                  {report.temporal_delta.common_eligible_pixels.toLocaleString()}{" "}
-                  common px · {report.temporal_delta.days_between}d interval
+                  {report.temporal_delta.days_between} days apart
                 </span>
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Mean ΔNDVI</span>
+                  <span className="text-atlas-muted">Greenness Change</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndvi, 4)}
                   </p>
                 </div>
                 <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Mean ΔNDRE</span>
+                  <span className="text-atlas-muted">Leaf Strength Change</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndre, 4)}
                   </p>
                 </div>
                 <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Mean ΔNDMI</span>
+                  <span className="text-atlas-muted">Moisture Change</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndmi, 4)}
                   </p>
                 </div>
                 <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Mean ΔSeverity</span>
+                  <span className="text-atlas-muted">Stress Score Change</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(
                       report.temporal_delta.mean_delta_severity_0_100,
@@ -435,8 +439,7 @@ export function DistrictReportsView() {
               className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
             >
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Severity Distribution ({ab.analyzed_agricultural_area_ha.toFixed(1)} ha
-                Eligible)
+                Crop Health Breakdown
               </h3>
               <ul className="mt-3 space-y-2.5 text-xs">
                 {severityRows.map((item) => {
@@ -449,8 +452,7 @@ export function DistrictReportsView() {
                           {item.label}
                         </span>
                         <span className="tabular-mono text-atlas-muted">
-                          {item.areaHa.toFixed(1)} ha ·{" "}
-                          {item.count.toLocaleString()} px ({pct.toFixed(1)}%)
+                          {item.areaHa.toFixed(1)} ha · {pct.toFixed(1)}%
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-atlas-bg">
@@ -474,14 +476,10 @@ export function DistrictReportsView() {
               className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
             >
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Confounder Exclusions
+                Skipped Non-Crop Areas
               </h3>
               <p className="mt-1 text-xs text-atlas-muted">
-                Unmasked naive red-band comparator flagged{" "}
-                <span className="tabular-mono text-atlas-text">
-                  {report.naive_baseline_flagged_pixels.toLocaleString()}
-                </span>{" "}
-                pixels inside this region.
+                Clouds, water, buildings, and bare soil removed before scoring crops.
               </p>
 
               {exclusionEntries.length > 0 ? (
@@ -491,19 +489,18 @@ export function DistrictReportsView() {
                       key={reason}
                       className="flex items-center justify-between border-b border-atlas-border pb-1.5"
                     >
-                      <dt className="text-atlas-muted">
-                        {reason.replaceAll("_", " ")}
+                      <dt className="text-atlas-text">
+                        {formatExclusionLabel(reason)}
                       </dt>
-                      <dd className="tabular-mono text-atlas-text">
-                        {count.toLocaleString()} px (
-                        {(count * ab.pixel_area_ha).toFixed(1)} ha)
+                      <dd className="tabular-mono text-atlas-muted">
+                        {(count * ab.pixel_area_ha).toFixed(1)} ha
                       </dd>
                     </div>
                   ))}
                 </dl>
               ) : (
                 <p className="mt-2 text-xs text-atlas-muted">
-                  Zero pixels excluded inside clipped boundary.
+                  No areas skipped inside this boundary.
                 </p>
               )}
             </section>
@@ -516,10 +513,10 @@ export function DistrictReportsView() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Priority Inspection Zones ({report.priority_zones.length})
+                Top Spots to Visit
               </h3>
               <span className="text-[11px] text-atlas-muted">
-                Click a row to inspect in Microscope.
+                Click Check Spot to inspect on the map.
               </span>
             </div>
 
@@ -528,13 +525,12 @@ export function DistrictReportsView() {
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-atlas-border text-[11px] uppercase tracking-wider text-atlas-muted">
-                      <th className="py-2 pr-3">Zone</th>
-                      <th className="py-2 pr-3">Centroid (WGS84)</th>
+                      <th className="py-2 pr-3">Spot</th>
+                      <th className="py-2 pr-3">Location</th>
                       <th className="py-2 pr-3">Area</th>
-                      <th className="py-2 pr-3">Severity</th>
-                      <th className="py-2 pr-3">NDVI / NDRE / NDMI</th>
-                      <th className="py-2 pr-3">Indicators</th>
-                      <th className="py-2">Inspect</th>
+                      <th className="py-2 pr-3">Stress Score</th>
+                      <th className="py-2 pr-3">Main Reason</th>
+                      <th className="py-2">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -543,8 +539,8 @@ export function DistrictReportsView() {
                         key={zone.zone_id}
                         className="border-b border-atlas-border/60"
                       >
-                        <td className="tabular-mono py-2 pr-3 font-medium text-atlas-text">
-                          #{zone.rank} ({zone.severity_category})
+                        <td className="py-2 pr-3 font-medium text-atlas-text">
+                          #{zone.rank} · {severityLabel(zone.severity_category)}
                         </td>
                         <td className="tabular-mono py-2 pr-3 text-atlas-text">
                           {zone.centroid_lat.toFixed(5)}N,{" "}
@@ -554,16 +550,12 @@ export function DistrictReportsView() {
                           {zone.area_ha.toFixed(1)} ha
                         </td>
                         <td className="tabular-mono py-2 pr-3 text-atlas-text">
-                          {zone.mean_severity_0_100.toFixed(1)} /{" "}
-                          {zone.max_severity_0_100.toFixed(1)}
-                        </td>
-                        <td className="tabular-mono py-2 pr-3 text-atlas-muted">
-                          {formatMetric(zone.mean_ndvi, 2)} /{" "}
-                          {formatMetric(zone.mean_ndre, 2)} /{" "}
-                          {formatMetric(zone.mean_ndmi, 2)}
+                          {zone.mean_severity_0_100.toFixed(0)} / 100
                         </td>
                         <td className="py-2 pr-3 text-atlas-muted">
-                          {zone.contributing_indicators.join("; ")}
+                          {zone.contributing_indicators
+                            .map(formatIndicatorPlain)
+                            .join(" · ")}
                         </td>
                         <td className="py-2">
                           <button
@@ -577,7 +569,7 @@ export function DistrictReportsView() {
                             }}
                             className="rounded border border-atlas-border px-2 py-0.5 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
                           >
-                            Microscope
+                            Check Spot
                           </button>
                         </td>
                       </tr>
@@ -587,41 +579,35 @@ export function DistrictReportsView() {
               </div>
             ) : (
               <p className="mt-2 text-xs text-atlas-muted">
-                No contiguous mild-to-severe clusters found within the current
-                clipped extent.
+                No stressed crop clusters found in this area.
               </p>
             )}
           </section>
 
-          {/* Provenance & Scientific Caveats */}
+          {/* Source & Field Notes */}
           <section
             aria-label="Provenance and scientific limitations"
             className="grid grid-cols-1 gap-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs lg:grid-cols-2"
           >
             <div className="space-y-1.5">
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Provenance &amp; Sensor Context
+                Satellite Source
               </h3>
-              <p className="tabular-mono text-atlas-muted">
-                Scene: {report.provenance.scene_id} · Collection:{" "}
-                {report.provenance.collection_id}
+              <p className="text-atlas-muted">
+                {formatSensorName(report.provenance.sensor)} · Captured{" "}
+                <span className="tabular-mono text-atlas-text">
+                  {report.provenance.acquired_at.slice(0, 10)}
+                </span>{" "}
+                · {report.provenance.analysis_resolution_m} m detail
               </p>
-              <p className="tabular-mono text-atlas-muted">
-                Acquired: {report.provenance.acquired_at} · Grid:{" "}
-                {report.provenance.crs} @{" "}
-                {report.provenance.analysis_resolution_m} m
-              </p>
-              <p className="tabular-mono text-atlas-muted">
-                Wavelengths: {report.provenance.wavelength_range_nm[0]}–
-                {report.provenance.wavelength_range_nm[1]} nm (
-                {report.provenance.band_count} bands) · Config:{" "}
-                {report.provenance.config_version}
+              <p className="tabular-mono text-[11px] text-atlas-muted">
+                {report.provenance.scene_id}
               </p>
             </div>
 
             <div className="space-y-1.5">
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Field Verification &amp; Caveats
+                Field Notes
               </h3>
               <ul className="list-disc space-y-1 pl-4 text-atlas-muted">
                 {report.field_verification_guidance.map((g, i) => (

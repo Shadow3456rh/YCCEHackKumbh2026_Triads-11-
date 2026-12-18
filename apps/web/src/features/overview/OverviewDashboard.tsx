@@ -1,5 +1,6 @@
 "use client";
 
+import React, { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
@@ -7,15 +8,17 @@ import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
 import {
+  formatRegionDisplay,
   formatSceneAge,
   formatSceneOptionLabel,
+  formatSensorName,
   sceneStatusTag,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
-import { formatCoordinates } from "@/lib/geo/location";
+import { formatCoordinates, type SelectedLocationInfo } from "@/lib/geo/location";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 export function OverviewDashboard() {
@@ -47,45 +50,45 @@ export function OverviewDashboard() {
   const metrics = [
     {
       id: "analyzed-area",
-      label: "Analyzed Agricultural Area",
+      label: "Crop Area Checked",
       value: summary ? summary.analyzed_area_ha.toFixed(1) : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? `${summary.eligible_pixels.toLocaleString()} / ${summary.total_pixels.toLocaleString()} crop pixels (${summary.analysis_resolution_m} m)`
-        : "Select a prepared scene",
+        ? `${summary.eligible_pixels.toLocaleString()} clear crop spots`
+        : "Choose a ready scene above",
     },
     {
       id: "stress-area",
-      label: "Potential Stress Area",
+      label: "Stressed Crop Area",
       value: summary
         ? summary.potential_stress_area_ha.toFixed(1)
         : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? "Mild, moderate & severe stress"
-        : "Select a prepared scene",
+        ? "Mild, moderate & high stress"
+        : "Choose a ready scene above",
     },
     {
       id: "severe-area",
-      label: "Severe Stress Area",
+      label: "High-Stress Area",
       value: summary ? summary.severe_stress_area_ha.toFixed(1) : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? `Single-band baseline: ${summary.naive_baseline_flagged_pixels.toLocaleString()} px`
-        : "Select a prepared scene",
+        ? "Check these fields first"
+        : "Choose a ready scene above",
     },
     {
       id: "usable-coverage",
-      label: "Usable Observation Coverage",
+      label: "Clear Sky View",
       value: summary ? summary.usable_coverage_pct.toFixed(1) : "Not analyzed",
       unit: "%",
       reason: summary
-        ? `${summary.valid_observation_pixels.toLocaleString()} valid · ${summary.excluded_pixels.toLocaleString()} masked`
-        : "Cloud and mask denominator unavailable",
+        ? `${summary.valid_observation_pixels.toLocaleString()} clear · ${summary.excluded_pixels.toLocaleString()} skipped`
+        : "Waiting for satellite scene",
     },
   ];
 
-  const sortedScenes = sortScenesForUi(scenes);
+  const sortedScenes = useMemo(() => sortScenesForUi(scenes), [scenes]);
 
   const severityRows = summary
     ? [
@@ -124,7 +127,7 @@ export function OverviewDashboard() {
         },
         {
           key: "excluded",
-          label: "Excluded Confounders / Cloud",
+          label: "Skipped Areas",
           hint: "Clouds, shadows, bare soil, water, or roofs",
           count: summary.excluded_pixels,
         },
@@ -141,20 +144,39 @@ export function OverviewDashboard() {
       ? Math.max(0, 100 - healthyCropPct)
       : null;
 
+  const handleMapPixelClick = useCallback(
+    (lon: number, lat: number) => {
+      setSelectedPixel({ lon, lat });
+      router.push("/microscope");
+    },
+    [setSelectedPixel, router],
+  );
+
+  const handleLocationSelect = useCallback(
+    (loc: SelectedLocationInfo) => {
+      setCustomRegion({
+        id: "custom-location-aoi",
+        label: loc.label,
+        stateName: loc.stateName,
+        bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
+        bbox: loc.bbox,
+      });
+    },
+    [setCustomRegion],
+  );
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Compact observation strip */}
       <section
         aria-label="Observation context"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-atlas border border-atlas-border bg-atlas-surface px-4 py-3 text-xs"
+        className="flex flex-wrap items-center justify-between gap-2.5 rounded-atlas border border-atlas-border bg-atlas-surface px-4 py-2.5 text-xs"
       >
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <div>
             <span className="text-atlas-muted">Region: </span>
             <span className="font-medium text-atlas-text">
-              {selectedRegion
-                ? `${selectedRegion.label} (${selectedRegion.stateName})`
-                : "Select a region"}
+              {formatRegionDisplay(selectedRegion)}
             </span>
           </div>
           <div>
@@ -171,9 +193,9 @@ export function OverviewDashboard() {
               id="overview-scene-select"
               value={selectedSceneId ?? ""}
               onChange={(e) => selectScene(e.target.value || null)}
-              className="h-7 max-w-[260px] rounded-md border border-atlas-border bg-atlas-bg px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="h-7 max-w-[270px] rounded-md border border-atlas-border bg-atlas-bg px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
             >
-              <option value="">No scene selected ({scenes.length} ready/indexed)</option>
+              <option value="">No scene selected</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
                   {formatSceneOptionLabel(scene)}
@@ -182,10 +204,10 @@ export function OverviewDashboard() {
             </select>
           </div>
           <div>
-            <span className="text-atlas-muted">Acquisition: </span>
+            <span className="text-atlas-muted">Captured: </span>
             <span className="tabular-mono text-atlas-text">
               {selectedScene
-                ? `${selectedDate} (${formatSceneAge(selectedScene.acquired_at)})`
+                ? `${selectedDate} · ${formatSceneAge(selectedScene.acquired_at)}`
                 : selectedDate ?? "—"}
             </span>
           </div>
@@ -199,20 +221,20 @@ export function OverviewDashboard() {
         />
       )}
 
-      {/* Four honest summary metrics */}
+      {/* Four concise farmer-readable summary metrics */}
       <section
         aria-label="Regional summary metrics"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-2 gap-3 xl:grid-cols-4"
       >
         {metrics.map((metric) => (
           <div
             key={metric.id}
-            className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
+            className="rounded-atlas border border-atlas-border bg-atlas-surface px-4 py-3"
           >
             <p className="text-xs font-medium text-atlas-muted">
               {metric.label}
             </p>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
               <span className="font-heading text-xl font-bold tracking-tight text-atlas-text">
                 {loadingSummary && selectedSceneId ? "Computing…" : metric.value}
               </span>
@@ -220,24 +242,24 @@ export function OverviewDashboard() {
                 {summary ? metric.unit : `— ${metric.unit}`}
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-atlas-muted">{metric.reason}</p>
+            <p className="mt-1 text-[11px] text-atlas-muted">{metric.reason}</p>
           </div>
         ))}
       </section>
 
-      {/* Main dominant map + severity breakdown */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* Main dominant map + merged Field Health & Observation Dates panel */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section
           aria-label="Map workspace"
-          className="flex flex-col justify-between gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-5 lg:col-span-2"
+          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 lg:col-span-8"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Observation Coverage &amp; Stress Map
+                Field Coverage &amp; Crop Health Map
               </h2>
               <p className="text-xs text-atlas-muted">
-                Click any pixel to inspect its spectrum.
+                Click any spot on a ready map to check crop health.
               </p>
             </div>
 
@@ -272,8 +294,8 @@ export function OverviewDashboard() {
               tone="accent"
               loading
               estimatedSeconds={3}
-              title="Computing regional summary"
-              detail="Running Rust/Python spectral indices and severity statistics."
+              title="Analyzing field health"
+              detail="Calculating crop stress scores and coverage."
             />
           ) : null}
 
@@ -293,73 +315,36 @@ export function OverviewDashboard() {
             aoiBbox={selectedRegion?.bbox ?? null}
             selectedPixel={selectedPixel}
             loadingOverlay={loadingTileMetadata || loadingSummary}
-            onPixelClick={(lon, lat) => {
-              setSelectedPixel({ lon, lat });
-              router.push("/microscope");
-            }}
-            onLocationSelect={(loc) => {
-              setCustomRegion({
-                id: "custom-location-aoi",
-                label: loc.label,
-                stateName: loc.stateName,
-                bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
-                bbox: loc.bbox,
-              });
-            }}
-            heightClass="h-[440px] sm:h-[520px]"
+            onPixelClick={handleMapPixelClick}
+            onLocationSelect={handleLocationSelect}
+            heightClass="h-[480px] sm:h-[560px]"
             ariaLabel="Overview agricultural health map"
           />
 
           <MapLegend layer={activeLayer} metadata={tileMetadata} />
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-atlas-border pt-2.5 text-xs text-atlas-muted">
-            <span>
-              Bounds:{" "}
-              <span className="tabular-mono text-atlas-text">
-                {selectedScene
-                  ? selectedScene.bbox.map((v) => v.toFixed(3)).join(", ")
-                  : selectedRegion
-                    ? selectedRegion.bboxLabel
-                    : "Not selected"}
-              </span>
-            </span>
-            <div className="flex items-center gap-3">
-              <Link
-                href="/explorer"
-                className="font-medium text-atlas-primary underline-offset-2 hover:underline"
-              >
-                Data Explorer
-              </Link>
-              <Link
-                href="/microscope"
-                className="font-medium text-atlas-primary underline-offset-2 hover:underline"
-              >
-                Open Microscope
-              </Link>
-            </div>
-          </div>
         </section>
 
+        {/* Merged Right Panel: Field Health Breakdown + Observation Dates */}
         <section
           aria-label="Severity distribution and status"
-          className="flex flex-col justify-between rounded-atlas border border-atlas-border bg-atlas-surface p-5"
+          className="flex flex-col justify-between gap-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 lg:col-span-4"
         >
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Severity Distribution &amp; Status
+                Field Health &amp; Dates
               </h2>
               <p className="mt-0.5 text-xs text-atlas-muted">
                 {summary
-                  ? `${summary.total_pixels.toLocaleString()} grid pixels`
-                  : "Select a prepared scene to view breakdown."}
+                  ? `${summary.total_pixels.toLocaleString()} spots checked`
+                  : "Pick a ready date below to see crop health."}
               </p>
             </div>
 
             {summary ? (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 {healthyCropPct !== null && stressedCropPct !== null && (
-                  <div className="space-y-2 rounded-lg border border-atlas-border bg-atlas-bg/60 p-3 text-xs">
+                  <div className="space-y-1.5 rounded-lg border border-atlas-border bg-atlas-bg/60 p-3 text-xs">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-semibold text-atlas-text">
                         Eligible Crop Health
@@ -373,8 +358,8 @@ export function OverviewDashboard() {
                       {stressedCropPct < 20
                         ? "Most active cropland in this scene looks healthy."
                         : stressedCropPct < 45
-                          ? "Localized mild-to-moderate crop stress patches detected; click orange/red areas on the map to inspect."
-                          : "Widespread crop stress signals detected across eligible fields; inspect high-severity patches in Spectral Microscope."}
+                          ? "Some mild-to-moderate stress patches found; click orange/red areas on the map to inspect."
+                          : "Widespread stress detected; inspect orange/red zones in Spectral Microscope."}
                     </p>
                   </div>
                 )}
@@ -391,12 +376,12 @@ export function OverviewDashboard() {
                           {row.label}
                         </span>
                         <span className="tabular-mono text-atlas-muted">
-                          {row.count.toLocaleString()} px ({pct.toFixed(1)}%)
+                          {pct.toFixed(1)}%
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-atlas-bg">
                         <div
-                          className="h-full rounded-full"
+                          className="h-full rounded-full transition-[width] duration-300"
                           style={{
                             width: `${Math.min(100, pct).toFixed(1)}%`,
                             backgroundColor:
@@ -410,30 +395,30 @@ export function OverviewDashboard() {
                 })}
               </div>
             ) : (
-              <dl className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between border-b border-atlas-border pb-2">
-                  <dt className="text-atlas-muted">Backend API</dt>
+              <dl className="space-y-2 text-xs">
+                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
+                  <dt className="text-atlas-muted">System</dt>
                   <dd className="tabular-mono text-atlas-text">
                     {health?.reachable
-                      ? `ok (v${health.data?.version ?? "0.1.0"})`
+                      ? "Ready"
                       : health?.error ?? "Checking..."}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between border-b border-atlas-border pb-2">
-                  <dt className="text-atlas-muted">Registered Scenes</dt>
+                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
+                  <dt className="text-atlas-muted">Saved Images</dt>
                   <dd className="tabular-mono text-atlas-text">
                     {loadingScenes
                       ? "Loading..."
-                      : `${scenes.length} scene(s)`}
+                      : `${scenes.length}`}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between border-b border-atlas-border pb-2">
-                  <dt className="text-atlas-muted">Earthdata Credentials</dt>
+                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
+                  <dt className="text-atlas-muted">NASA Access</dt>
                   <dd className="tabular-mono text-atlas-text">
                     {health?.reachable
                       ? health.data?.credentials_configured.earthdata
-                        ? "Configured"
-                        : "Not configured"
+                        ? "Ready"
+                        : "Not set"
                       : "Unknown"}
                   </dd>
                 </div>
@@ -442,57 +427,89 @@ export function OverviewDashboard() {
                 )}
               </dl>
             )}
+
+            {/* Merged Observation Dates */}
+            <div className="space-y-2 border-t border-atlas-border pt-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-atlas-text">
+                    Available Dates
+                  </h3>
+                  <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
+                    {scenes.length}
+                  </span>
+                </div>
+                <Link
+                  href="/explorer"
+                  className="text-[11px] font-medium text-atlas-primary hover:underline"
+                >
+                  Find More →
+                </Link>
+              </div>
+              {sortedScenes.length === 0 ? (
+                <p className="text-xs text-atlas-muted">
+                  No scenes downloaded yet. Open Data Explorer to find or add one.
+                </p>
+              ) : (
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {sortedScenes.map((scene) => {
+                    const active = scene.scene_id === selectedSceneId;
+                    return (
+                      <button
+                        key={scene.scene_id}
+                        type="button"
+                        onClick={() => selectScene(scene.scene_id)}
+                        aria-pressed={active}
+                        className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                          active
+                            ? "border-atlas-primary bg-atlas-primary/5"
+                            : "border-atlas-border bg-atlas-bg/50 hover:border-atlas-primary/50"
+                        }`}
+                      >
+                        <div>
+                          <span className="tabular-mono block font-semibold text-atlas-text">
+                            {scene.acquired_at.slice(0, 10)}
+                          </span>
+                          <span className="text-[10px] text-atlas-muted">
+                            {formatSensorName(scene.sensor)} ·{" "}
+                            {scene.cloud_cover_pct !== null
+                              ? `${scene.cloud_cover_pct.toFixed(0)}% cloud`
+                              : "Cloud —"}
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            scene.is_prepared
+                              ? "bg-atlas-primary/10 text-atlas-primary"
+                              : "bg-atlas-surface text-atlas-muted border border-atlas-border"
+                          }`}
+                        >
+                          {sceneStatusTag(scene)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-atlas-border pt-2.5 text-xs">
+            <Link
+              href="/microscope"
+              className="font-medium text-atlas-primary hover:underline"
+            >
+              Inspect Pixel Graph →
+            </Link>
+            <Link
+              href="/reports"
+              className="font-medium text-atlas-muted hover:text-atlas-text"
+            >
+              District Reports →
+            </Link>
           </div>
         </section>
       </div>
-
-      {/* Real Observation Timeline */}
-      <section
-        aria-label="Observation timeline"
-        className="rounded-atlas border border-atlas-border bg-atlas-surface p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-base font-semibold text-atlas-text">
-            Observation Timeline
-          </h2>
-          <span className="tabular-mono text-xs text-atlas-muted">
-            {scenes.length} observation{scenes.length === 1 ? "" : "s"} indexed
-          </span>
-        </div>
-
-        {sortedScenes.length === 0 ? (
-          <p className="mt-2 text-sm text-atlas-muted">
-            No scenes loaded. Use Data Explorer to search or import one.
-          </p>
-        ) : (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {sortedScenes.map((scene) => {
-              const active = scene.scene_id === selectedSceneId;
-              return (
-                <button
-                  key={scene.scene_id}
-                  type="button"
-                  onClick={() => selectScene(scene.scene_id)}
-                  aria-pressed={active}
-                  className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
-                    active
-                      ? "border-atlas-primary bg-atlas-primary/5"
-                      : "border-atlas-border bg-atlas-bg/50 hover:border-atlas-primary/50"
-                  }`}
-                >
-                  <span className="tabular-mono font-semibold text-atlas-text">
-                    {scene.acquired_at.slice(0, 10)} UTC
-                  </span>
-                  <span className="text-[11px] text-atlas-muted">
-                    {scene.sensor.toUpperCase()} · {sceneStatusTag(scene)} ·{" "}
-                    {scene.acquisition_mode}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
     </div>
   );
 }

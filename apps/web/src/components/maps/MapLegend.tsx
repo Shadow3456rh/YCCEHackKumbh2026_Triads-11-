@@ -1,33 +1,44 @@
+import React, { memo } from "react";
 import type { SceneTileMetadataResponse, TileLayerType } from "@/lib/api/types";
+import { formatSensorName } from "@/lib/formatters";
 
 interface MapLegendProps {
   layer: TileLayerType;
   metadata: SceneTileMetadataResponse | null;
 }
 
-export function MapLegend({ layer, metadata }: MapLegendProps) {
+const FRIENDLY_LAYER_TITLES: Record<TileLayerType, string> = {
+  stress: "Crop Health Guide",
+  rgb: "Real Satellite Photo",
+  ndvi: "Crop Greenness Guide",
+  quality: "Clouds, Water & Bare Soil",
+};
+
+export const MapLegend = memo(function MapLegend({
+  layer,
+  metadata,
+}: MapLegendProps) {
   const layerInfo =
     metadata?.layers.find((entry) => entry.layer === layer) ?? null;
 
   return (
     <div
       aria-label="Map layer legend"
-      className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-2.5 text-xs"
+      className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-atlas-text">
-          {layerInfo?.label ?? `Layer: ${layer.toUpperCase()}`}
+          {FRIENDLY_LAYER_TITLES[layer] ?? layerInfo?.label ?? layer.toUpperCase()}
         </span>
         {metadata && (
           <span className="tabular-mono text-[11px] text-atlas-muted">
-            {metadata.sensor === "sentinel2" ? "Sentinel-2 L2A" : "NASA EMIT L2A"}{" "}
-            · {metadata.crs} · {metadata.acquired_at.slice(0, 10)} UTC
+            {formatSensorName(metadata.sensor)} · {metadata.acquired_at.slice(0, 10)}
           </span>
         )}
       </div>
 
       {layerInfo && layerInfo.legend.length > 0 ? (
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
           {layerInfo.legend.map((entry) => (
             <li
               key={`${entry.label}-${entry.color_hex}`}
@@ -40,16 +51,16 @@ export function MapLegend({ layer, metadata }: MapLegendProps) {
                 style={{ backgroundColor: entry.color_hex }}
               />
               <span className="text-[11px] font-medium text-atlas-text">
-                {entry.label}
+                {entry.label === "Unknown / Excluded" ? "Skipped Area" : entry.label}
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-1.5 text-[11px] text-atlas-muted">
-          Select a prepared scene to view legend.
+        <p className="mt-1 text-[11px] text-atlas-muted">
+          Choose a ready date above to color-code this map.
         </p>
       )}
     </div>
   );
-}
+});

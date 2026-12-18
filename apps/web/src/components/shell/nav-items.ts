@@ -10,25 +10,25 @@ export const ATLAS_NAV_ITEMS: readonly NavItem[] = [
     id: "overview",
     label: "Overview",
     href: "/",
-    subtitle: "Regional crop health and coverage",
+    subtitle: "Field map and crop health",
   },
   {
     id: "explorer",
     label: "Data Explorer",
     href: "/explorer",
-    subtitle: "Live search and local dataset import",
+    subtitle: "Find or add satellite images",
   },
   {
     id: "microscope",
     label: "Spectral Microscope",
     href: "/microscope",
-    subtitle: "Pixel reflectance curve and history",
+    subtitle: "Check crop health at any spot",
   },
   {
     id: "reports",
     label: "District Reports",
     href: "/reports",
-    subtitle: "Area totals, priority zones, and export",
+    subtitle: "Area summary and report download",
   },
 ] as const;
 

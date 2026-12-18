@@ -25,7 +25,7 @@ import type {
 } from "@/lib/api/types";
 import {
   formatSceneAge,
-  formatSceneShortId,
+  formatSensorName,
   sceneStatusTag,
   sortScenesForUi,
   TILE_LAYERS,
@@ -93,6 +93,7 @@ export function DataExplorerView() {
   const [preparingSceneId, setPreparingSceneId] = useState<string | null>(null);
   const [prepareError, setPrepareError] = useState<string | null>(null);
   const [drawAoiMode, setDrawAoiMode] = useState<boolean>(false);
+  const [showCoords, setShowCoords] = useState<boolean>(false);
 
   useEffect(() => {
     setTab(mode);
@@ -353,7 +354,7 @@ export function DataExplorerView() {
         {/* Left acquisition & scene selection panel */}
         <section
           aria-label="Satellite acquisition and local dataset controls"
-          className="space-y-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-5"
+          className="space-y-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-4"
         >
           <div
             role="tablist"
@@ -391,48 +392,66 @@ export function DataExplorerView() {
           {tab === "live" ? (
             <div className="space-y-3">
               <form onSubmit={(e) => void handleSearch(e)} className="space-y-3 text-xs">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Min Lon</span>
-                    <input
-                      type="text"
-                      value={minLon}
-                      onChange={(e) => setMinLon(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Min Lat</span>
-                    <input
-                      type="text"
-                      value={minLat}
-                      onChange={(e) => setMinLat(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Max Lon</span>
-                    <input
-                      type="text"
-                      value={maxLon}
-                      onChange={(e) => setMaxLon(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Max Lat</span>
-                    <input
-                      type="text"
-                      value={maxLat}
-                      onChange={(e) => setMaxLat(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
+                <div className="flex items-center justify-between rounded-md border border-atlas-border bg-atlas-bg/50 px-2.5 py-1.5">
+                  <span className="text-[11px] text-atlas-muted">
+                    Area:{" "}
+                    <span className="tabular-mono font-medium text-atlas-text">
+                      {minLon}, {minLat} → {maxLon}, {maxLat}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCoords((v) => !v)}
+                    className="text-[11px] font-medium text-atlas-primary hover:underline"
+                  >
+                    {showCoords ? "Hide Box" : "Edit Box"}
+                  </button>
                 </div>
+
+                {showCoords && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <label className="space-y-1">
+                      <span className="text-atlas-muted">Min Lon</span>
+                      <input
+                        type="text"
+                        value={minLon}
+                        onChange={(e) => setMinLon(e.target.value)}
+                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-atlas-muted">Min Lat</span>
+                      <input
+                        type="text"
+                        value={minLat}
+                        onChange={(e) => setMinLat(e.target.value)}
+                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-atlas-muted">Max Lon</span>
+                      <input
+                        type="text"
+                        value={maxLon}
+                        onChange={(e) => setMaxLon(e.target.value)}
+                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-atlas-muted">Max Lat</span>
+                      <input
+                        type="text"
+                        value={maxLat}
+                        onChange={(e) => setMaxLat(e.target.value)}
+                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                      />
+                    </label>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
-                    <span className="text-atlas-muted">Sensor</span>
+                    <span className="text-atlas-muted">Satellite</span>
                     <select
                       value={searchSensor}
                       onChange={(e) =>
@@ -440,13 +459,13 @@ export function DataExplorerView() {
                       }
                       className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
                     >
-                      <option value="all">Sentinel-2 + NASA EMIT</option>
-                      <option value="sentinel2">Sentinel-2 L2A</option>
-                      <option value="emit">NASA EMIT L2A</option>
+                      <option value="all">All Satellites</option>
+                      <option value="sentinel2">Sentinel-2</option>
+                      <option value="emit">NASA EMIT</option>
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-atlas-muted">Max Cloud %</span>
+                    <span className="text-atlas-muted">Max Clouds %</span>
                     <input
                       type="number"
                       min={0}
@@ -460,7 +479,7 @@ export function DataExplorerView() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
-                    <span className="text-atlas-muted">Start Date (UTC)</span>
+                    <span className="text-atlas-muted">Start Date</span>
                     <input
                       type="date"
                       value={startDate}
@@ -469,7 +488,7 @@ export function DataExplorerView() {
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-atlas-muted">End Date (UTC)</span>
+                    <span className="text-atlas-muted">End Date</span>
                     <input
                       type="date"
                       value={endDate}
@@ -530,7 +549,13 @@ export function DataExplorerView() {
                   loading={activeJob.state === "queued" || activeJob.state === "running"}
                   estimatedSeconds={activeJob.job_type === "fetch" ? 45 : 8}
                   progress={activeJob.progress_if_known}
-                  title={`Job ${activeJob.job_type} (${activeJob.state})`}
+                  title={
+                    activeJob.state === "ready"
+                      ? "Satellite data ready"
+                      : activeJob.state === "error"
+                        ? "Download failed"
+                        : "Downloading satellite data"
+                  }
                   detail={activeJob.message}
                 />
               )}
@@ -548,7 +573,7 @@ export function DataExplorerView() {
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-atlas-text">
-                            {ps.sensor.toUpperCase()} ({ps.collection_id})
+                            {formatSensorName(ps.sensor)}
                           </span>
                           <span className="tabular-mono text-[11px] text-atlas-muted">
                             {ps.status}
@@ -565,9 +590,14 @@ export function DataExplorerView() {
 
               {discoveredItems.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-                    Discovered Scenes ({discoveredItems.length})
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+                      Available Scenes
+                    </p>
+                    <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
+                      {discoveredItems.length}
+                    </span>
+                  </div>
                   <ul className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
                     {discoveredItems.map((item) => (
                       <li
@@ -576,14 +606,13 @@ export function DataExplorerView() {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="tabular-mono truncate font-medium text-atlas-text">
-                              {item.source_item_id}
+                            <p className="truncate font-medium text-atlas-text">
+                              {formatSensorName(item.sensor)} · {item.acquired_at.slice(0, 10)}
                             </p>
                             <p className="text-[11px] text-atlas-muted">
-                              {item.sensor.toUpperCase()} ·{" "}
-                              {item.acquired_at.slice(0, 10)} UTC · Cloud:{" "}
+                              Cloud cover:{" "}
                               {item.cloud_cover_pct !== null
-                                ? `${item.cloud_cover_pct.toFixed(1)}%`
+                                ? `${item.cloud_cover_pct.toFixed(0)}%`
                                 : "—"}
                             </p>
                           </div>
@@ -621,7 +650,7 @@ export function DataExplorerView() {
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-atlas-muted">Sensor Override (optional)</span>
+                  <span className="text-atlas-muted">Satellite Type</span>
                   <select
                     value={localSensor}
                     onChange={(e) =>
@@ -629,9 +658,9 @@ export function DataExplorerView() {
                     }
                     className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
                   >
-                    <option value="">Auto-detect from metadata</option>
-                    <option value="sentinel2">Sentinel-2 L2A</option>
-                    <option value="emit">NASA EMIT L2A (.nc)</option>
+                    <option value="">Detect automatically</option>
+                    <option value="sentinel2">Sentinel-2</option>
+                    <option value="emit">NASA EMIT</option>
                   </select>
                 </label>
 
@@ -640,7 +669,7 @@ export function DataExplorerView() {
                   disabled={importing}
                   className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
                 >
-                  {importing ? "Validating & Registering…" : "Import Local Dataset"}
+                  {importing ? "Checking files…" : "Add Local Dataset"}
                 </button>
               </form>
 
@@ -650,7 +679,7 @@ export function DataExplorerView() {
               >
                 <label className="block space-y-1">
                   <span className="font-medium text-atlas-text">
-                    Upload Files (.nc / COG + Manifest)
+                    Upload Satellite Files
                   </span>
                   <input
                     type="file"
@@ -667,7 +696,7 @@ export function DataExplorerView() {
                     disabled={importing}
                     className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50"
                   >
-                    Upload &amp; Validate ({uploadFiles.length} files)
+                    Upload &amp; Check Files
                   </button>
                 )}
               </form>
@@ -701,15 +730,20 @@ export function DataExplorerView() {
           {/* Shared Registered Scene Catalog */}
           <div className="space-y-2 border-t border-atlas-border pt-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-heading text-sm font-semibold text-atlas-text">
-                Registered Scenes ({sortedScenes.length})
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-heading text-sm font-semibold text-atlas-text">
+                  Saved Scenes
+                </h2>
+                <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
+                  {sortedScenes.length}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => void refreshScenes()}
                 className="text-[11px] font-medium text-atlas-primary hover:underline"
               >
-                Reload list
+                Refresh
               </button>
             </div>
 
@@ -746,13 +780,12 @@ export function DataExplorerView() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="tabular-mono truncate font-medium text-atlas-text">
-                            {formatSceneShortId(scene.scene_id)}
+                          <p className="truncate font-semibold text-atlas-text">
+                            {formatSensorName(scene.sensor)} · {scene.acquired_at.slice(0, 10)}
                           </p>
                           <p className="mt-0.5 text-[11px] text-atlas-muted">
-                            {sceneStatusTag(scene)} · {scene.acquired_at.slice(0, 10)} UTC (
-                            {formatSceneAge(scene.acquired_at)}) ·{" "}
-                            {scene.sensor.toUpperCase()} · {scene.acquisition_mode}
+                            {sceneStatusTag(scene)} · {formatSceneAge(scene.acquired_at)} ·{" "}
+                            {scene.acquisition_mode === "live" ? "Online" : "Local"}
                           </p>
                         </div>
                       </div>
@@ -820,7 +853,7 @@ export function DataExplorerView() {
         {/* Right dominant map comparison & layer preview */}
         <section
           aria-label="Scene footprint and raster layer explorer"
-          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-7"
+          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
             <div>
@@ -829,8 +862,8 @@ export function DataExplorerView() {
               </h2>
               <p className="text-xs text-atlas-muted">
                 {selectedScene
-                  ? `${selectedScene.scene_id} · ${selectedScene.acquired_at.slice(0, 10)} UTC`
-                  : "Select a scene to view RGB, Stress, Quality, and NDVI layers."}
+                  ? `${formatSensorName(selectedScene.sensor)} · ${selectedScene.acquired_at.slice(0, 10)}`
+                  : "Pick a scene on the left to view crop health and real photos."}
               </p>
             </div>
 

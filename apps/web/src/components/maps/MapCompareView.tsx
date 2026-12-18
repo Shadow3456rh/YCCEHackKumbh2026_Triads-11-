@@ -108,7 +108,7 @@ export function MapCompareView({
           onAoiDrawn={onAoiDrawn}
           onLocationSelect={onLocationSelect}
           loadingOverlay={loadingOverlay}
-          heightClass="h-[440px] sm:h-[520px]"
+          heightClass="h-[480px] sm:h-[560px]"
           ariaLabel={`Map showing ${compareLayer} layer`}
         />
       )}
@@ -117,7 +117,7 @@ export function MapCompareView({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
             <p className="text-[11px] font-medium text-atlas-muted">
-              True-Color RGB
+              Real Photo (RGB)
             </p>
             <AtlasMap
               sceneId={sceneId}
@@ -134,7 +134,7 @@ export function MapCompareView({
               loadingOverlay={loadingOverlay}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[380px] sm:h-[440px]"
+              heightClass="h-[420px] sm:h-[480px]"
               ariaLabel="Synchronized RGB map view"
             />
           </div>
@@ -156,7 +156,7 @@ export function MapCompareView({
               compact
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[380px] sm:h-[440px]"
+              heightClass="h-[420px] sm:h-[480px]"
               ariaLabel={`Synchronized ${compareLayer} map view`}
             />
           </div>
@@ -164,7 +164,7 @@ export function MapCompareView({
       )}
 
       {compareMode === "swipe" && (
-        <div className="relative h-[440px] w-full overflow-hidden rounded-lg sm:h-[520px]">
+        <div className="relative h-[480px] w-full overflow-hidden rounded-atlas sm:h-[560px]">
           <div className="absolute inset-0">
             <AtlasMap
               sceneId={sceneId}
@@ -181,7 +181,7 @@ export function MapCompareView({
               loadingOverlay={loadingOverlay}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[440px] sm:h-[520px]"
+              heightClass="h-[480px] sm:h-[560px]"
               ariaLabel={`Swipe base ${compareLayer} view`}
             />
           </div>
@@ -197,7 +197,7 @@ export function MapCompareView({
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
               viewport={sharedViewport}
-              heightClass="h-[440px] sm:h-[520px]"
+              heightClass="h-[480px] sm:h-[560px]"
               interactive={false}
               compact
               ariaLabel="Swipe overlay RGB view"

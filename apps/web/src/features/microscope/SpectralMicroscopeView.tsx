@@ -10,8 +10,10 @@ import { ApiError } from "@/lib/api/client";
 import { queryPixel } from "@/lib/api/runtime";
 import type { PixelResponse } from "@/lib/api/types";
 import {
+  formatIndicatorPlain,
   formatMetric,
   formatSceneOptionLabel,
+  formatSensorName,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
@@ -22,7 +24,7 @@ import {
   recordPixelTiming,
   type PixelTimingRecord,
 } from "@/lib/performance/pixel-timing";
-import { formatCoordinates } from "@/lib/geo/location";
+import { formatCoordinates, type SelectedLocationInfo } from "@/lib/geo/location";
 import {
   interpretIndex,
   interpretSeverity,
@@ -45,6 +47,8 @@ export function SpectralMicroscopeView() {
     loadingTileMetadata,
     tileMetadataError,
   } = useAtlas();
+
+  const [historyExpanded, setHistoryExpanded] = useState(false);
 
   const [lonInput, setLonInput] = useState<string>(
     selectedPixel ? selectedPixel.lon.toFixed(5) : "",
@@ -203,6 +207,31 @@ export function SpectralMicroscopeView() {
     [],
   );
 
+  const handleLocationSelect = useCallback(
+    (loc: SelectedLocationInfo) => {
+      setCustomRegion({
+        id: "custom-location-aoi",
+        label: loc.label,
+        stateName: loc.stateName,
+        bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
+        bbox: loc.bbox,
+      });
+      if (tileMetadata) {
+        const [minX, minY, maxX, maxY] = tileMetadata.bbox_wgs84;
+        if (
+          loc.lon >= minX &&
+          loc.lon <= maxX &&
+          loc.lat >= minY &&
+          loc.lat <= maxY
+        ) {
+          pendingClickTsRef.current = performance.now();
+          setSelectedPixel({ lon: loc.lon, lat: loc.lat });
+        }
+      }
+    },
+    [setCustomRegion, tileMetadata, setSelectedPixel],
+  );
+
   const sortedScenes = sortScenesForUi(scenes);
 
   const severityScore = pixelData?.severity.score ?? null;
@@ -294,28 +323,8 @@ export function SpectralMicroscopeView() {
               selectedPixel={selectedPixel}
               loadingOverlay={loadingTileMetadata}
               onPixelClick={handleMapClick}
-              onLocationSelect={(loc) => {
-                setCustomRegion({
-                  id: "custom-location-aoi",
-                  label: loc.label,
-                  stateName: loc.stateName,
-                  bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
-                  bbox: loc.bbox,
-                });
-                if (tileMetadata) {
-                  const [minX, minY, maxX, maxY] = tileMetadata.bbox_wgs84;
-                  if (
-                    loc.lon >= minX &&
-                    loc.lon <= maxX &&
-                    loc.lat >= minY &&
-                    loc.lat <= maxY
-                  ) {
-                    pendingClickTsRef.current = performance.now();
-                    setSelectedPixel({ lon: loc.lon, lat: loc.lat });
-                  }
-                }
-              }}
-              heightClass="h-[420px] lg:h-[500px]"
+              onLocationSelect={handleLocationSelect}
+              heightClass="h-[480px] lg:h-[560px]"
               ariaLabel="Spectral Microscope interactive satellite map"
             />
 
@@ -372,23 +381,38 @@ export function SpectralMicroscopeView() {
             <MapLegend layer={activeLayer} metadata={tileMetadata} />
           </section>
 
-          {/* Temporal observations panel below map */}
+          {/* Compact collapsible Temporal observations panel below map */}
           <section
             aria-label="Temporal observations timeline"
             className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Observation History
-              </h2>
-              <span className="tabular-mono text-xs text-atlas-muted">
-                {pixelData
-                  ? `${pixelData.temporal_observations.length} same-sensor acquisition(s)`
-                  : "No coordinate queried"}
-              </span>
+              <div className="flex items-center gap-2">
+                <h2 className="font-heading text-sm font-semibold text-atlas-text">
+                  Past Dates at This Spot
+                </h2>
+                <span className="tabular-mono text-xs text-atlas-muted">
+                  {pixelData
+                    ? `${pixelData.temporal_observations.length} date(s)`
+                    : "Click a pixel"}
+                </span>
+              </div>
+              {pixelData && pixelData.temporal_observations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryExpanded((v) => !v)}
+                  className="text-xs font-medium text-atlas-primary hover:underline"
+                >
+                  {historyExpanded || pixelData.temporal_observations.length > 1
+                    ? "Hide Table"
+                    : "Show Table"}
+                </button>
+              )}
             </div>
 
-            {pixelData && pixelData.temporal_observations.length > 0 ? (
+            {pixelData &&
+            pixelData.temporal_observations.length > 0 &&
+            (historyExpanded || pixelData.temporal_observations.length > 1) ? (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
@@ -451,8 +475,10 @@ export function SpectralMicroscopeView() {
                 </table>
               </div>
             ) : (
-              <p className="mt-2 text-xs text-atlas-muted">
-                Click a pixel to see multi-date readings.
+              <p className="mt-1.5 text-xs text-atlas-muted">
+                {pixelData
+                  ? `${pixelData.temporal_observations.length} date recorded at this pixel — click Show Table to view details.`
+                  : "Click any pixel on the map to view multi-date readings."}
               </p>
             )}
           </section>
@@ -466,23 +492,22 @@ export function SpectralMicroscopeView() {
           <div className="border-b border-atlas-border pb-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Spectral Microscope Inspector
+                Spot Health Check
               </h2>
               {lastTiming && (
                 <span className="tabular-mono rounded border border-atlas-primary/30 bg-atlas-primary/10 px-2 py-0.5 text-[11px] font-medium text-atlas-primary">
-                  {lastTiming.totalClickToCurveMs.toFixed(1)} ms / 500 ms
+                  {lastTiming.totalClickToCurveMs.toFixed(0)} ms
                 </span>
               )}
             </div>
             {pixelData ? (
               <p className="tabular-mono mt-1 text-[11px] text-atlas-muted">
-                {pixelData.lon.toFixed(5)}°E, {pixelData.lat.toFixed(5)}°N ·{" "}
-                {pixelData.sensor.toUpperCase()} ({pixelData.analysis_resolution}{" "}
-                m grid) · {pixelData.acquired_at.slice(0, 10)} UTC
+                {pixelData.lon.toFixed(4)}°E, {pixelData.lat.toFixed(4)}°N ·{" "}
+                {formatSensorName(pixelData.sensor)} · {pixelData.acquired_at.slice(0, 10)}
               </p>
             ) : (
               <p className="mt-1 text-xs text-atlas-muted">
-                Click any pixel to inspect its spectrum.
+                Click any spot on the map to check crop health.
               </p>
             )}
           </div>
@@ -531,7 +556,7 @@ export function SpectralMicroscopeView() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-wider text-atlas-muted">
-                  Current Stress Score (0–100)
+                  Crop Stress Score
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="font-heading text-2xl font-bold tracking-tight text-atlas-text tabular-mono">
@@ -572,8 +597,8 @@ export function SpectralMicroscopeView() {
               <div className="flex justify-between text-[10px] text-atlas-muted tabular-mono">
                 <span>0 Healthy</span>
                 <span>25 Mild</span>
-                <span>45 Mod</span>
-                <span>70 Severe</span>
+                <span>45 Moderate</span>
+                <span>70 High</span>
                 <span>100</span>
               </div>
             </div>
@@ -593,19 +618,19 @@ export function SpectralMicroscopeView() {
               <div className="space-y-1 border-t border-atlas-border pt-2">
                 {pixelData.severity.contributing_factors.length > 0 && (
                   <p className="text-[11px] text-atlas-muted">
-                    Key Drivers:{" "}
+                    Main reasons:{" "}
                     <span className="font-medium text-atlas-text">
-                      {pixelData.severity.contributing_factors.join(" · ")}
+                      {pixelData.severity.contributing_factors
+                        .map(formatIndicatorPlain)
+                        .join(" · ")}
                     </span>
                   </p>
                 )}
-                <p className="text-[11px] leading-relaxed text-atlas-muted">
-                  {pixelData.severity.uncertainty_note}
-                </p>
-                <p className="tabular-mono text-[11px] text-atlas-muted">
-                  Surface:{" "}
-                  {pixelData.quality_label ?? pixelData.quality_class ?? "—"} ·
-                  Pixel ({pixelData.row ?? "—"}, {pixelData.col ?? "—"})
+                <p className="text-[11px] text-atlas-muted">
+                  Ground type:{" "}
+                  <span className="text-atlas-text">
+                    {pixelData.quality_label ?? "Clear crop"}
+                  </span>
                 </p>
               </div>
             )}
@@ -618,7 +643,7 @@ export function SpectralMicroscopeView() {
                 { key: "ndvi", label: "NDVI", value: pixelData?.indices.ndvi },
                 { key: "ndre", label: "NDRE", value: pixelData?.indices.ndre },
                 { key: "ndmi", label: "NDMI", value: pixelData?.indices.ndmi },
-                { key: "sam_angle", label: "SAM Angle (rad)", value: pixelData?.indices.sam_angle },
+                { key: "sam_angle", label: "SAM", value: pixelData?.indices.sam_angle },
               ] as const
             ).map((item) => {
               const interp = interpretIndex(item.key, item.value);
@@ -670,14 +695,14 @@ export function SpectralMicroscopeView() {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-atlas-text">
-                Pixel Query Latency
+                Response Speed
               </span>
               <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] font-medium text-atlas-primary">
                 {lastTiming
                   ? lastTiming.totalClickToCurveMs < 500
-                    ? "Within 500 ms target"
-                    : "Over 500 ms target"
-                  : "< 500 ms target"}
+                    ? "Fast · under 0.5s"
+                    : "Over 0.5s"
+                  : "Under 0.5s target"}
               </span>
             </div>
 
@@ -688,7 +713,7 @@ export function SpectralMicroscopeView() {
                     {lastTiming.totalClickToCurveMs.toFixed(1)} ms
                   </span>
                   <span className="tabular-mono text-[11px] text-atlas-muted">
-                    / 500 ms target
+                    / 500 ms
                   </span>
                 </div>
                 <div
@@ -703,19 +728,14 @@ export function SpectralMicroscopeView() {
                   />
                 </div>
                 <p className="tabular-mono">
-                  API {lastTiming.apiFetchMs.toFixed(1)} ms · Chart{" "}
-                  {lastTiming.renderMs.toFixed(1)} ms
-                </p>
-                <p className="tabular-mono">
-                  Session (n={timingSummary.count}): p50{" "}
-                  {timingSummary.p50Ms.toFixed(1)} ms · p95{" "}
-                  {timingSummary.p95Ms.toFixed(1)} ms · max{" "}
-                  {timingSummary.maxMs.toFixed(1)} ms
+                  Data {lastTiming.apiFetchMs.toFixed(1)} ms · Draw{" "}
+                  {lastTiming.renderMs.toFixed(1)} ms · Avg{" "}
+                  {timingSummary.p50Ms.toFixed(1)} ms
                 </p>
               </>
             ) : (
               <span>
-                Measures map click to chart render against the 500 ms target.
+                Tracks how fast the crop chart loads when you click the map.
               </span>
             )}
           </div>
