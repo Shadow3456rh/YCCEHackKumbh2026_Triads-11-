@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.v1.analysis import router as analysis_router
 from app.api.v1.ingestion import router as ingestion_router
+from app.api.v1.pixels import router as pixels_router
 from app.api.v1.scenes import router as scenes_router
+from app.api.v1.tiles import router as tiles_router
 
 router = APIRouter(prefix="/api/v1", tags=["v1"])
 router.include_router(scenes_router)
 router.include_router(ingestion_router)
+router.include_router(pixels_router)
+router.include_router(tiles_router)
+router.include_router(analysis_router)
 
 
 @router.get("/status")
@@ -17,9 +23,10 @@ def api_v1_status() -> dict[str, str]:
     """Return current API v1 capability status."""
     return {
         "api_version": "v1",
-        "phase": "03-normalization",
+        "phase": "06-pixel-api-tiles",
         "detail": (
-            "Live/local ingestion and geospatial cube normalization active; "
-            "spectral physics, pixel, tile, and report APIs follow in Phases 04-08."
+            "Live/local ingestion, normalization, runtime /pixel queries, "
+            "WebMercator PNG tiles, and /analysis/summary active; "
+            "district reports follow in Phase 08."
         ),
     }

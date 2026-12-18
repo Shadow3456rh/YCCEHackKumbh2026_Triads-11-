@@ -13,7 +13,7 @@ This matrix maps the HackKumbh 2026 SDG-01 requirements (derived from `README.md
 | Geolocation, GLT/CRS/affine alignment, scale/offset, NoData, nearest categorical masks | `AGENTS.md`, `prompts/03` | Phase 03 | Implemented |
 | Quality-aware spectral physics (NDVI, NDRE, NDMI, SAM) & confounder rejection | `AGENTS.md`, `prompts/04` | Phase 04 | Implemented |
 | Same-sensor multi-date temporal analysis & historical baseline comparison | `AGENTS.md`, `prompts/05` | Phase 05 | Implemented |
-| On-demand `/api/v1/pixel` & real georeferenced RGB/stress/quality tiles | `docs/architecture.md`, `prompts/06` | Phase 06 | Pending |
+| On-demand `/api/v1/pixel` & real georeferenced RGB/stress/quality tiles | `docs/architecture.md`, `prompts/06` | Phase 06 | Implemented |
 | Full interactive Scientific Atlas maps (MapLibre GL JS) & spectral plots (Plotly) | `docs/design-system.md`, `prompts/07` | Phase 07 | Pending |
 | District/farm zonal area aggregation & deterministic CSV/PDF export | `AGENTS.md`, `prompts/08` | Phase 08 | Pending |
 | `< 500 ms` click-to-curve render on ready scenes & bounded memory | `README.md`, `AGENTS.md`, `prompts/09` | Phase 09 | Pending |

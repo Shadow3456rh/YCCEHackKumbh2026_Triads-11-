@@ -79,4 +79,4 @@ def test_api_v1_status_endpoint(tmp_path: Path) -> None:
     response = client.get("/api/v1/status")
     assert response.status_code == 200
     assert response.json()["api_version"] == "v1"
-    assert response.json()["phase"] == "03-normalization"
+    assert response.json()["phase"] == "06-pixel-api-tiles"
