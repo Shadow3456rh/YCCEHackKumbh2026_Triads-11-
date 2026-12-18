@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import time
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +15,7 @@ from rasterio.crs import CRS
 
 from app.config import Settings
 from app.geo.grid import lonlat_to_rowcol
+from app.observability.timing import RuntimeMetricsTracker
 from app.providers.base import ProviderError
 from app.registry.store import RegistryStore
 from app.schemas.cubes import NormalizedCubeMetadata
@@ -26,11 +29,24 @@ from app.schemas.runtime import (
 )
 from app.schemas.scenes import AOIInput, SceneRecord
 from app.science.config import load_science_config
-from app.science.engine import SpectralScienceEngine
+from app.science.engine import SpectralScienceEngine, WindowScienceResult
 from app.science.masks import compute_valid_wavelength_mask, decode_reason_bitmask
 from app.science.sam import build_reference_vector
 from app.science.temporal import TemporalObservation, analyze_temporal_stack
 from app.storage.cube_store import CubeStore, NormalizedCubeHandle
+
+
+@dataclass(frozen=True)
+class _SceneStaticContext:
+    """Bounded per-scene static metadata cache (never caches pixel responses)."""
+
+    registry_total: int
+    record: SceneRecord
+    meta: NormalizedCubeMetadata
+    ref_spectrum: PixelReferenceSpectrum
+    water_vapor_flags: tuple[bool, ...]
+    category_names: dict[int, str]
+    peer_metas: tuple[NormalizedCubeMetadata, ...]
 
 
 def _finite_or_none(val: float | None, *, digits: int = 6) -> float | None:
@@ -53,11 +69,15 @@ class RuntimeAnalysisService:
         settings: Settings,
         registry: RegistryStore,
         cube_store: CubeStore,
+        metrics: RuntimeMetricsTracker | None = None,
     ) -> None:
         self._settings = settings
         self._registry = registry
         self._cube_store = cube_store
+        self._metrics = metrics
         self._engine = SpectralScienceEngine()
+        self._scene_ctx_cache: OrderedDict[str, _SceneStaticContext] = OrderedDict()
+        self._max_cached_scenes = 32
 
     def load_ready_scene(
         self,
@@ -97,19 +117,53 @@ class RuntimeAnalysisService:
         handle = self._cube_store.open_handle(meta)
         return record, meta, handle
 
-    def _collect_pixel_history(
-        self,
-        *,
-        record: SceneRecord,
-        meta: NormalizedCubeMetadata,
-        row: int,
-        col: int,
-    ) -> tuple[list[TemporalPixelObservation], float | None, str | None, float | None]:
-        """Read 1x1 pixel slice across co-registered same-sensor normalized scenes."""
-        scenes, _ = self._registry.list_scenes(sensor=record.sensor, limit=25)
-        obs_list: list[TemporalObservation] = []
+    def _get_scene_context(self, scene_id: str) -> _SceneStaticContext:
+        _, total_count = self._registry.list_scenes(limit=1)
+        cached = self._scene_ctx_cache.get(scene_id)
+        if cached is not None and cached.registry_total == total_count:
+            if (
+                Path(cached.meta.reflectance_mmap_path).is_file()
+                and Path(cached.meta.quality_tif_path).is_file()
+            ):
+                self._scene_ctx_cache.move_to_end(scene_id)
+                return cached
+            self._scene_ctx_cache.pop(scene_id, None)
 
-        for item in scenes:
+        record, meta, _ = self.load_ready_scene(scene_id)
+        sci_cfg = load_science_config()
+        valid_band_mask = compute_valid_wavelength_mask(
+            meta.wavelengths_nm,
+            meta.good_wavelengths,
+            meta.sensor,
+        )
+        ref_vec, active_ref, _ = build_reference_vector(
+            sensor=meta.sensor,
+            band_names=meta.bands,
+            wavelengths_nm=meta.wavelengths_nm,
+            valid_band_mask=valid_band_mask,
+        )
+        ref_spectrum = PixelReferenceSpectrum(
+            source=f"configs/science.json#{meta.sensor}",
+            wavelengths_nm=[
+                round(float(meta.wavelengths_nm[i]), 3)
+                for i in range(len(meta.bands))
+                if active_ref[i]
+            ],
+            reflectance=[
+                round(float(ref_vec[i]), 6)
+                for i in range(len(meta.bands))
+                if active_ref[i]
+            ],
+        )
+        wv_flags = tuple(
+            meta.sensor == "emit" and _is_water_vapor_band(float(wl))
+            for wl in meta.wavelengths_nm
+        )
+        cat_names = {int(k): str(v) for k, v in sci_cfg["severity"]["categories"].items()}
+
+        peers_list: list[NormalizedCubeMetadata] = []
+        same_sensor, _ = self._registry.list_scenes(sensor=record.sensor, limit=25)
+        for item in same_sensor:
             other_meta = self._cube_store.load_metadata(
                 item.sensor,
                 item.scene_id,
@@ -124,12 +178,45 @@ class RuntimeAnalysisService:
                 or not np.allclose(other_meta.transform, meta.transform, atol=1e-4)
             ):
                 continue
-            if not (
+            if (
                 Path(other_meta.reflectance_mmap_path).is_file()
                 and Path(other_meta.quality_tif_path).is_file()
             ):
-                continue
+                peers_list.append(other_meta)
 
+        ctx = _SceneStaticContext(
+            registry_total=total_count,
+            record=record,
+            meta=meta,
+            ref_spectrum=ref_spectrum,
+            water_vapor_flags=wv_flags,
+            category_names=cat_names,
+            peer_metas=tuple(peers_list),
+        )
+        self._scene_ctx_cache[scene_id] = ctx
+        while len(self._scene_ctx_cache) > self._max_cached_scenes:
+            self._scene_ctx_cache.popitem(last=False)
+        return ctx
+
+    def _collect_pixel_history(
+        self,
+        *,
+        ctx: _SceneStaticContext,
+        row: int,
+        col: int,
+    ) -> tuple[
+        list[TemporalPixelObservation],
+        float | None,
+        str | None,
+        float | None,
+        WindowScienceResult | None,
+    ]:
+        """Read 1x1 pixel slice across co-registered same-sensor normalized scenes."""
+        if len(ctx.peer_metas) < 2:
+            return [], None, None, None, None
+
+        obs_list: list[TemporalObservation] = []
+        for other_meta in ctx.peer_metas:
             other_handle = self._cube_store.open_handle(other_meta)
             rfl_1x1, q_1x1 = other_handle.read_window(row, col, 1, 1)
             valid_1x1 = (
@@ -155,18 +242,12 @@ class RuntimeAnalysisService:
                 )
             )
 
-        if len(obs_list) < 2:
-            return [], None, None, None
-
         stack = analyze_temporal_stack(obs_list)
-        cat_names = {
-            int(k): str(v)
-            for k, v in load_science_config()["severity"]["categories"].items()
-        }
         history: list[TemporalPixelObservation] = []
         target_sev_0_100: float | None = None
         target_cat: str | None = None
         target_hist_max_ndvi: float | None = None
+        target_win_res: WindowScienceResult | None = None
 
         for step in stack.steps:
             bitmask = int(step.science.masks.bitmask[0, 0])
@@ -184,14 +265,16 @@ class RuntimeAnalysisService:
                     rejection_reasons=decode_reason_bitmask(bitmask),
                 )
             )
-            if step.scene_id == record.scene_id:
+            if step.scene_id == ctx.record.scene_id:
                 target_sev_0_100 = sev_val
+                target_win_res = step.science
                 if not bool(step.reference.insufficient_history[0, 0]):
-                    target_cat = cat_names.get(int(step.severity_category[0, 0]), "unknown")
+                    cat_code = int(step.severity_category[0, 0])
+                    target_cat = ctx.category_names.get(cat_code, "unknown")
                 if np.isfinite(step.reference.historical_max_ndvi[0, 0]):
                     target_hist_max_ndvi = float(step.reference.historical_max_ndvi[0, 0])
 
-        return history, target_sev_0_100, target_cat, target_hist_max_ndvi
+        return history, target_sev_0_100, target_cat, target_hist_max_ndvi, target_win_res
 
     def query_pixel(
         self,
@@ -202,36 +285,32 @@ class RuntimeAnalysisService:
         include_history: bool = True,
     ) -> PixelResponse:
         t0 = time.perf_counter()
-        record, meta, handle = self.load_ready_scene(scene_id)
-        raw = handle.read_raw_spectrum(lon, lat)
+        try:
+            ctx = self._get_scene_context(scene_id)
+            record = ctx.record
+            meta = ctx.meta
+            handle = self._cube_store.open_handle(meta)
+        except Exception:
+            if self._metrics is not None:
+                self._metrics.record_pixel_query(
+                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                    server_timing_ms=0.0,
+                    analysis_status="error",
+                    error=True,
+                )
+            raise
 
-        valid_band_mask = compute_valid_wavelength_mask(
-            meta.wavelengths_nm,
-            meta.good_wavelengths,
-            meta.sensor,
-        )
-        ref_vec, active_ref, _ = build_reference_vector(
-            sensor=meta.sensor,
-            band_names=meta.bands,
-            wavelengths_nm=meta.wavelengths_nm,
-            valid_band_mask=valid_band_mask,
-        )
-        ref_spectrum = PixelReferenceSpectrum(
-            source=f"configs/science.json#{meta.sensor}",
-            wavelengths_nm=[
-                round(float(meta.wavelengths_nm[i]), 3)
-                for i in range(len(meta.bands))
-                if active_ref[i]
-            ],
-            reflectance=[
-                round(float(ref_vec[i]), 6)
-                for i in range(len(meta.bands))
-                if active_ref[i]
-            ],
-        )
+        raw = handle.read_raw_spectrum(lon, lat)
+        ref_spectrum = ctx.ref_spectrum
 
         if not raw.covered or raw.row is None or raw.col is None:
             elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+            if self._metrics is not None:
+                self._metrics.record_pixel_query(
+                    elapsed_ms=elapsed,
+                    server_timing_ms=elapsed,
+                    analysis_status="outside_coverage",
+                )
             return PixelResponse(
                 scene_id=record.scene_id,
                 sensor=record.sensor,
@@ -267,26 +346,48 @@ class RuntimeAnalysisService:
         temporal_sev: float | None = None
         temporal_cat: str | None = None
         hist_max_ndvi: float | None = None
+        target_win_res: WindowScienceResult | None = None
 
         if include_history:
-            history, temporal_sev, temporal_cat, hist_max_ndvi = self._collect_pixel_history(
-                record=record,
-                meta=meta,
+            (
+                history,
+                temporal_sev,
+                temporal_cat,
+                hist_max_ndvi,
+                target_win_res,
+            ) = self._collect_pixel_history(
+                ctx=ctx,
                 row=raw.row,
                 col=raw.col,
             )
 
-        px = self._engine.analyze_pixel(
-            handle,
-            lon,
-            lat,
-            historical_max_ndvi=hist_max_ndvi,
+        px = (
+            self._engine.pixel_result_from_window(target_win_res, raw)
+            if target_win_res is not None
+            else self._engine.analyze_pixel(
+                handle,
+                lon,
+                lat,
+                historical_max_ndvi=hist_max_ndvi,
+            )
         )
+        analysis_status = px.analysis_status
+        reasons = px.rejection_reasons
+        px_ndvi = px.ndvi
+        px_ndre = px.ndre
+        px_ndmi = px.ndmi
+        px_ci = px.ci_red_edge
+        px_bsi = px.bsi
+        px_sam = px.sam_angle
+        px_slope = px.red_edge_slope
+        px_sev = px.severity_score
+        px_cat = px.severity_category or "unknown"
+        px_factors = px.contributing_factors or []
 
         samples_out = []
-        for s in raw.samples:
+        for idx, s in enumerate(raw.samples):
             flags = ["good_wavelength" if s.good_wavelength else "bad_wavelength"]
-            if meta.sensor == "emit" and _is_water_vapor_band(s.wavelength_nm):
+            if idx < len(ctx.water_vapor_flags) and ctx.water_vapor_flags[idx]:
                 flags.append("water_vapor_excluded")
             if s.reflectance is None:
                 flags.append("nodata")
@@ -299,10 +400,10 @@ class RuntimeAnalysisService:
                 }
             )
 
-        if px.analysis_status != "ok":
+        if analysis_status != "ok":
             sev_score = None
             sev_cat = "unknown"
-            factors = px.rejection_reasons
+            factors = reasons
             uncertainty = (
                 "Pixel excluded from stress classification due to quality/confounder mask; "
                 "raw calibrated measurements preserved."
@@ -310,25 +411,27 @@ class RuntimeAnalysisService:
         elif temporal_sev is not None and temporal_cat is not None:
             sev_score = temporal_sev
             sev_cat = temporal_cat
-            factors = px.contributing_factors or []
+            factors = px_factors
             uncertainty = (
                 "0-100 temporal severity derived from causal past observations; "
                 "not a calibrated yield-loss probability."
             )
         else:
-            sev_score = (
-                round(px.severity_score * 100.0, 2)
-                if px.severity_score is not None
-                else None
-            )
-            sev_cat = px.severity_category or "unknown"
-            factors = px.contributing_factors or []
+            sev_score = round(px_sev * 100.0, 2) if px_sev is not None else None
+            sev_cat = px_cat
+            factors = px_factors
             uncertainty = (
                 "Instantaneous single-date indicator score (insufficient multi-date history "
                 "for causal temporal baseline)."
             )
 
         elapsed = round((time.perf_counter() - t0) * 1000.0, 3)
+        if self._metrics is not None:
+            self._metrics.record_pixel_query(
+                elapsed_ms=elapsed,
+                server_timing_ms=elapsed,
+                analysis_status=analysis_status,
+            )
         return PixelResponse(
             scene_id=record.scene_id,
             sensor=record.sensor,
@@ -342,19 +445,19 @@ class RuntimeAnalysisService:
             native_resolution=meta.native_resolutions_m,
             analysis_resolution=meta.analysis_resolution_m,
             covered=True,
-            analysis_status=px.analysis_status,
-            rejection_reasons=px.rejection_reasons,
+            analysis_status=analysis_status,
+            rejection_reasons=reasons,
             quality_class=raw.quality_class,
             quality_label=raw.quality_label,
             samples=samples_out,
             indices=PixelIndices(
-                ndvi=_finite_or_none(px.ndvi),
-                ndre=_finite_or_none(px.ndre),
-                ndmi=_finite_or_none(px.ndmi),
-                ci_red_edge=_finite_or_none(px.ci_red_edge),
-                bsi=_finite_or_none(px.bsi),
-                sam_angle=_finite_or_none(px.sam_angle),
-                red_edge_slope=_finite_or_none(px.red_edge_slope),
+                ndvi=_finite_or_none(px_ndvi),
+                ndre=_finite_or_none(px_ndre),
+                ndmi=_finite_or_none(px_ndmi),
+                ci_red_edge=_finite_or_none(px_ci),
+                bsi=_finite_or_none(px_bsi),
+                sam_angle=_finite_or_none(px_sam),
+                red_edge_slope=_finite_or_none(px_slope),
             ),
             severity=PixelSeverity(
                 score=sev_score,

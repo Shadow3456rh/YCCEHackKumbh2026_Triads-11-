@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     refresh_interval_seconds: int = 3600
     max_aoi_bbox_span_deg: float = 5.0
     max_search_window_days: int = 730
+    science_engine: Literal["auto", "rust", "python"] = "auto"
+    rust_max_threads: int = 4
 
     earthdata_username: str | None = None
     earthdata_password: str | None = None

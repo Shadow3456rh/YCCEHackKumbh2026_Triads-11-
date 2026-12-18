@@ -59,6 +59,12 @@ desktop.ini
 !.vscode/extensions.json
 .idea/
 
+# Rust / Native extensions
+engines/**/target/
+*.pyd
+*.so
+*.dll
+
 # Logs & temporary artifacts
 *.log
 tmp/

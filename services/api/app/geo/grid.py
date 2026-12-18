@@ -48,6 +48,8 @@ def lonlat_to_rowcol(
     transform: Affine,
     width: int,
     height: int,
+    transformer: pyproj.Transformer | None = None,
+    inv_transform: Affine | None = None,
 ) -> PixelCoordResult:
     """Convert WGS84 lon/lat to 0-based (row, col) using explicit pixel-center convention."""
     if not (math.isfinite(lon) and math.isfinite(lat)):
@@ -69,8 +71,9 @@ def lonlat_to_rowcol(
             reason="OUT_OF_WGS84_BOUNDS",
         )
 
-    crs_obj = CRS.from_user_input(crs)
-    transformer = pyproj.Transformer.from_crs("EPSG:4326", crs_obj, always_xy=True)
+    if transformer is None:
+        crs_obj = CRS.from_user_input(crs)
+        transformer = pyproj.Transformer.from_crs("EPSG:4326", crs_obj, always_xy=True)
     x_proj, y_proj = transformer.transform(lon, lat)
     if not (math.isfinite(x_proj) and math.isfinite(y_proj)):
         return PixelCoordResult(
@@ -82,7 +85,8 @@ def lonlat_to_rowcol(
             reason="PROJECTION_FAILED",
         )
 
-    col_f, row_f = ~transform @ (x_proj, y_proj)
+    inv_tr = inv_transform if inv_transform is not None else ~transform
+    col_f, row_f = inv_tr @ (x_proj, y_proj)
     col = int(math.floor(col_f))
     row = int(math.floor(row_f))
 

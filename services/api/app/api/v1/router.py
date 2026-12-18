@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.api.v1.analysis import router as analysis_router
 from app.api.v1.ingestion import router as ingestion_router
@@ -25,10 +25,17 @@ def api_v1_status() -> dict[str, str]:
     """Return current API v1 capability status."""
     return {
         "api_version": "v1",
-        "phase": "08-district-reports",
+        "phase": "09-performance",
         "detail": (
-            "Live/local ingestion, normalization, runtime /pixel queries, "
-            "WebMercator PNG tiles, /analysis/summary, and district /reports "
-            "aggregation with PDF/CSV/JSON export active."
+            "Live/local ingestion, normalization, optimized runtime /pixel queries, "
+            "WebMercator PNG tiles, /analysis/summary, /reports, and /observability/metrics active."
         ),
     }
+
+
+@router.get("/observability/metrics")
+def get_observability_metrics(request: Request) -> dict:
+    """Return secret-safe runtime /pixel latency percentiles, RSS memory, and active engine."""
+    metrics = request.app.state.metrics
+    settings = request.app.state.settings
+    return metrics.snapshot(configured_engine=settings.science_engine)

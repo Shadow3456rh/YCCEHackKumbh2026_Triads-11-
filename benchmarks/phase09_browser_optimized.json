@@ -1,0 +1,31 @@
+{
+  "label": "optimized",
+  "timestamp_utc": "2026-12-18T11:35:38.332Z",
+  "browser_version": "159.0.8154.59",
+  "executable_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "scene_id": "sentinel2:S2B_MSIL2A_20260115T052049_R062_T44QKJ_20260115T085642",
+  "seed": 42,
+  "requested_warm_clicks": 100,
+  "recorded_total_clicks": 102,
+  "failures": 0,
+  "external_network_requests_during_clicks": 0,
+  "console_errors": 0,
+  "page_errors": 0,
+  "cold_first_click_ms": 115.3,
+  "warm_click_to_curve": {
+    "count": 101,
+    "min_ms": 25,
+    "p50_ms": 38.9,
+    "p95_ms": 52,
+    "p99_ms": 54.1,
+    "max_ms": 54.6
+  },
+  "warm_api_fetch_ms": {
+    "p50_ms": 29.7,
+    "p95_ms": 38.8
+  },
+  "warm_paint_ms": {
+    "p50_ms": 9.4,
+    "p95_ms": 14.7
+  }
+}

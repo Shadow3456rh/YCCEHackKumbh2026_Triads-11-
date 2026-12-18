@@ -68,7 +68,7 @@ export const SpectralPlot = memo(function SpectralPlot({
   }, [requestId]);
 
   useEffect(() => {
-    if (samples.length === 0 || !onRenderComplete) return;
+    if (requestId <= 0 || !onRenderComplete) return;
     let rafId = 0;
     rafId = window.requestAnimationFrame(() => {
       onRenderComplete(requestId, performance.now());
@@ -200,6 +200,7 @@ export const SpectralPlot = memo(function SpectralPlot({
     return (
       <div
         data-testid="spectral-plot-empty"
+        data-request-id={requestId}
         className="flex h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted"
       >
         <p className="font-medium text-atlas-text">

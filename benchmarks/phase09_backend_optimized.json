@@ -1,0 +1,58 @@
+{
+  "label": "optimized",
+  "timestamp_utc": "2026-12-18T11:32:40.512304+00:00",
+  "seed": 42,
+  "n_warm_clicks": 100,
+  "scene_id": "sentinel2:S2B_MSIL2A_20260115T052049_R062_T44QKJ_20260115T085642",
+  "scene_shape": [
+    168,
+    158,
+    12
+  ],
+  "environment": {
+    "os": "Windows-10-10.0.22631-SP0",
+    "python": "3.11.9",
+    "numpy": "2.2.6",
+    "rasterio": "1.4.4",
+    "cpu_count": 12
+  },
+  "cold_first_pixel": {
+    "status_code": 200,
+    "elapsed_ms": 79.126
+  },
+  "warm_pixel_http": {
+    "count": 100,
+    "min_ms": 12.322,
+    "p50_ms": 15.794,
+    "p95_ms": 21.557,
+    "p99_ms": 27.368,
+    "max_ms": 28.978,
+    "mean_ms": 16.253
+  },
+  "warm_pixel_server_timing": {
+    "count": 100,
+    "min_ms": 6.477,
+    "p50_ms": 9.611,
+    "p95_ms": 13.723,
+    "p99_ms": 17.049,
+    "max_ms": 22.66,
+    "mean_ms": 9.872
+  },
+  "error_count": 0,
+  "analysis_status_counts": {
+    "excluded": 25,
+    "ok": 75
+  },
+  "sam_benchmarks": {
+    "s2_cube_python_ms": 11.06,
+    "emit_285band_python_ms": 536.78,
+    "rust_extension_loaded": true,
+    "s2_cube_rust_ms": 1.132,
+    "emit_285band_rust_ms": 18.719
+  },
+  "memory": {
+    "rss_start_mb": 156.41,
+    "rss_end_mb": 244.31,
+    "peak_working_set_mb": 832.59
+  }
+}

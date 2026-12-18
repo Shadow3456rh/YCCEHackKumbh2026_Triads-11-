@@ -1,0 +1,15 @@
+[package]
+name = "spectraearth-rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Optional bounded-thread Rust PyO3 kernels for SpectraEarth spectral arrays"
+
+[lib]
+name = "spectraearth_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+numpy = "0.22"
+pyo3 = { version = "0.22", features = ["extension-module"] }
+rayon = "1.10"

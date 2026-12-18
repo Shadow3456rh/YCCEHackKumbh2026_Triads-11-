@@ -206,7 +206,14 @@ class SpectralScienceEngine:
             1,
             historical_max_ndvi=hist_arr,
         )
+        return self.pixel_result_from_window(win_res, raw)
 
+    def pixel_result_from_window(
+        self,
+        win_res: WindowScienceResult,
+        raw: RawPixelSpectrumResult,
+    ) -> PixelScienceResult:
+        """Convert a 1x1 WindowScienceResult + raw spectrum into PixelScienceResult."""
         bitmask_val = int(win_res.masks.bitmask[0, 0])
         reasons = decode_reason_bitmask(bitmask_val)
         cat_code = int(win_res.severity.category_code[0, 0])

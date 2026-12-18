@@ -13,6 +13,7 @@ from app.api.v1.router import router as v1_router
 from app.config import Settings, get_settings
 from app.geo.normalizer import SceneNormalizer
 from app.jobs.manager import JobManager
+from app.observability.timing import RuntimeMetricsTracker
 from app.providers.base import AcquisitionProvider
 from app.providers.emit import EmitProvider
 from app.providers.local import LocalDatasetProvider
@@ -48,8 +49,14 @@ def create_app(
     }
     local_provider = LocalDatasetProvider(cfg)
     cube_store = CubeStore(cfg.data_dir)
+    metrics = RuntimeMetricsTracker()
     normalizer = SceneNormalizer(settings=cfg, registry=registry, cube_store=cube_store)
-    runtime_service = RuntimeAnalysisService(settings=cfg, registry=registry, cube_store=cube_store)
+    runtime_service = RuntimeAnalysisService(
+        settings=cfg,
+        registry=registry,
+        cube_store=cube_store,
+        metrics=metrics,
+    )
     tile_service = TileService(settings=cfg, registry=registry, cube_store=cube_store)
     report_service = ReportService(settings=cfg, registry=registry, cube_store=cube_store)
     job_manager = JobManager(registry=registry, providers=providers, settings=cfg)
@@ -64,6 +71,7 @@ def create_app(
     app.state.providers = providers
     app.state.local_provider = local_provider
     app.state.cube_store = cube_store
+    app.state.metrics = metrics
     app.state.normalizer = normalizer
     app.state.runtime_service = runtime_service
     app.state.tile_service = tile_service

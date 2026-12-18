@@ -10,6 +10,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
+import pyproj
 import rasterio
 from affine import Affine
 from rasterio.crs import CRS
@@ -43,6 +44,8 @@ class NormalizedCubeHandle:
         self.metadata = metadata
         self._crs = CRS.from_user_input(metadata.crs)
         self._transform = Affine(*metadata.transform)
+        self._inv_transform = ~self._transform
+        self._to_crs = pyproj.Transformer.from_crs("EPSG:4326", self._crs, always_xy=True)
         self._scl_labels = get_sentinel2_scl_classes()
         self._mmap: np.memmap | None = np.memmap(
             metadata.reflectance_mmap_path,
@@ -51,8 +54,13 @@ class NormalizedCubeHandle:
             shape=(metadata.height, metadata.width, metadata.band_count),
         )
         self._quality_ds: rasterio.DatasetReader | None = rasterio.open(metadata.quality_tif_path)
+        self._quality_cache: np.ndarray | None = None
+        if metadata.width * metadata.height <= 4_000_000:
+            # Small quality GeoTIFF (~<= 8 MB): keep decoded uint8 array in RAM for O(1) clicks.
+            self._quality_cache = self._quality_ds.read()
 
     def close(self) -> None:
+        self._quality_cache = None
         if self._mmap is not None:
             inner = getattr(self._mmap, "_mmap", None)
             self._mmap = None
@@ -74,6 +82,8 @@ class NormalizedCubeHandle:
             transform=self._transform,
             width=self.metadata.width,
             height=self.metadata.height,
+            transformer=self._to_crs,
+            inv_transform=self._inv_transform,
         )
         if not coord.covered or coord.row is None or coord.col is None:
             return RawPixelSpectrumResult(
@@ -91,12 +101,22 @@ class NormalizedCubeHandle:
         row, col = coord.row, coord.col
         spectrum = np.asarray(self._mmap[row, col, :], dtype=np.float32)
 
-        q_win = rasterio.windows.Window(col, row, 1, 1)
-        q_arr = self._quality_ds.read(window=q_win)
-        q_class = int(q_arr[0, 0, 0])
-        valid_flag = bool(q_arr[1, 0, 0] == 1) if q_arr.shape[0] > 1 else bool(
-            np.isfinite(spectrum).any()
-        )
+        if self._quality_cache is not None:
+            q_class = int(self._quality_cache[0, row, col])
+            valid_flag = (
+                bool(self._quality_cache[1, row, col] == 1)
+                if self._quality_cache.shape[0] > 1
+                else bool(np.isfinite(spectrum).any())
+            )
+        else:
+            q_win = rasterio.windows.Window(col, row, 1, 1)
+            q_arr = self._quality_ds.read(window=q_win)
+            q_class = int(q_arr[0, 0, 0])
+            valid_flag = (
+                bool(q_arr[1, 0, 0] == 1)
+                if q_arr.shape[0] > 1
+                else bool(np.isfinite(spectrum).any())
+            )
 
         if self.metadata.quality_layer == "SCL":
             q_label = self._scl_labels.get(q_class, f"SCL {q_class}")
@@ -165,7 +185,10 @@ class NormalizedCubeHandle:
             )
 
         rfl_win = np.array(self._mmap[r0:r1, c0:c1, :], dtype=np.float32, copy=True)
-        q_win = self._quality_ds.read(window=rasterio.windows.Window(c0, r0, c1 - c0, r1 - r0))
+        if self._quality_cache is not None:
+            q_win = self._quality_cache[:, r0:r1, c0:c1].copy()
+        else:
+            q_win = self._quality_ds.read(window=rasterio.windows.Window(c0, r0, c1 - c0, r1 - r0))
         return rfl_win, q_win
 
 
