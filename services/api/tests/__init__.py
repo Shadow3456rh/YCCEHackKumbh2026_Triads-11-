@@ -1,0 +1,1 @@
+"""SpectraEarth API test suite."""

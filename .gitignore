@@ -1,0 +1,62 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.netrc
+*.pem
+*.key
+*.p12
+secrets/
+
+# Local satellite datasets & derived artifacts (excluded from Git)
+datasets/*
+!datasets/README.md
+*.nc
+*.nc4
+*.hdf
+*.h5
+*.tif
+*.tiff
+*.vrt
+*.zarr
+*.sqlite
+*.sqlite3
+*.db
+*.mmap
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+*.tsbuildinfo
+npm-debug.log*
+.pnpm-store/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Logs & temporary artifacts
+*.log
+tmp/
+temp/

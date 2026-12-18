@@ -1,0 +1,18 @@
+# Phase 06 — FastAPI, spectral microscope endpoint and GIS tiles
+
+Implement Phase 06 only. Read architecture, orbital-data-integrity and phase-verification. Connect registry, normalization and analysis to runtime API and genuinely computed raster visualization. Define typed SceneRecord/PixelResponse/JobStatus schemas and routes contract in OpenAPI, keep api/v1 thin, use storage and science modules. Align route naming and client types with the architecture contract. All UI-facing values must indicate source, null/unknown, units, data freshness and explicit quality/rejection categories.
+
+- Provide versioned typed FastAPI endpoints for provider/AOI search, retrieval/import status, scene listing/details/coverage, normalized scene preparation, analysis and temporal layers, report summary, health and readiness. Reuse prior routes where already implemented; document OpenAPI.
+- Implement GET /api/v1/pixel?scene_id=...&lon=...&lat=... with optional date/history parameters. In one request, convert coordinates, look up source measurements dynamically, compute actual indices, quality/rejection reason, reference spectrum and temporal deltas for the selected location. Return sensor, normalized and native resolution context, acquisition date, actual wavelengths/bands, raw reflectance values, quality flags, valid/unknown/no-data, and computed indicators. JSON cannot contain NaN/Inf; use explicit null and validity.
+- Every reachable valid location should work, including clouds, roofs, soil and farmland. A valid rejected pixel returns the existing raw curve plus explanation, never a fabricated stress result. Out-of-bounds or missing observations have honest status/error.
+- Keep local datasets open safely or use bounded handle pools, read only required chunks/windows, reuse static transformations and wavelength metadata. Prefer contiguous spectral values by pixel (e.g. suitable mmap layout or Zarr chunks) and bounded caches. Never perform a remote fetch per ready-scene click. Add timing instrumentation.
+- Serve true georeferenced RGB, stress and quality-mask raster tiles from actual normalized data and computed results via TiTiler/morecantile or an equivalent correct COG tiler. API clients can choose scene_id and known layer; do not expose arbitrary file/HTTP paths. Return coverage bounds and tile metadata. Generate overlays through the scientific pipeline for any loaded scene; cache real tiles as appropriate, never hardcode overlays/pins/answers for judges.
+- Return map tiles for empty/NoData areas transparently and keep quality/unknown legend separate from severe stress. Cap image size and workload, manage cancellation/errors, ensure consistent scene version keys.
+- Make expensive ingestion/processing background jobs with status and queue limits; keep read-only pixel queries responsive. CORS/config for local app only as appropriate. No secrets in responses.
+
+TEST
+- API integration tests for real scene metadata, arbitrary coordinates, rejected pixels, outside scene, missing dates, validation and safe asset access. Independently compare API pixel arrays to real source/normalized raster, and raster tile alignment to known source coordinates. Test correct units.
+- Test readiness, missing local files, concurrent pixel requests and bounded caches. Use actual scenes when available, mock only error transport and numerical unit scenarios in tests.
+- Record actual API latency distribution on random pixels (cold/warm distinguished) and response sizes; browser latency comes later. No claimed <500 ms result from server-only timing.
+- Run regressions and commit:
+feat: serve runtime spectral queries and georeferenced map tiles

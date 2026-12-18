@@ -1,0 +1,1 @@
+"""SpectraEarth API application package."""

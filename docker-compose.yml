@@ -1,0 +1,40 @@
+services:
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      API_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
+      DATA_DIR: "/data"
+      PIPELINE_VERSION: "0.1.0-foundation"
+    volumes:
+      - ./datasets:/data:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      API_INTERNAL_URL: "http://api:8000"
+      NEXT_PUBLIC_API_BASE_URL: "/api/backend"
+    depends_on:
+      api:
+        condition: service_healthy

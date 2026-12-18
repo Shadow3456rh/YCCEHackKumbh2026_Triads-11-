@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --atlas-background: #F1F4F8;
+  --atlas-surface: #FFFFFF;
+  --atlas-border: #DCE3EB;
+  --atlas-primary: #2457D6;
+  --atlas-text: #142033;
+  --atlas-muted: #526174;
+  --atlas-radius: 10px;
+  --atlas-severity-healthy: #2E7D32;
+  --atlas-severity-mild: #D6A600;
+  --atlas-severity-moderate: #DD751E;
+  --atlas-severity-severe: #B83232;
+  --atlas-no-data: #9BA8B7;
+  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--atlas-background);
+    color: var(--atlas-text);
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    color: var(--atlas-text);
+  }
+}
+
+.tabular-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

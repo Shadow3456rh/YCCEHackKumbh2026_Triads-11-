@@ -1,0 +1,301 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import {
+  Database,
+  FileBarChart2,
+  LayoutDashboard,
+  Microscope,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Satellite,
+  X,
+} from "lucide-react";
+import { ATLAS_NAV_ITEMS, type NavItem } from "./nav-items";
+import { useAtlas } from "@/lib/state/atlas-context";
+
+function NavIcon({ id }: { id: NavItem["id"] }) {
+  switch (id) {
+    case "overview":
+      return <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />;
+    case "explorer":
+      return <Database className="h-4 w-4 shrink-0" aria-hidden="true" />;
+    case "microscope":
+      return <Microscope className="h-4 w-4 shrink-0" aria-hidden="true" />;
+    case "reports":
+      return <FileBarChart2 className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  }
+}
+
+function OrbitalMark() {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0 text-atlas-primary"
+    >
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
+      <ellipse
+        cx="12"
+        cy="12"
+        rx="10.5"
+        ry="4.2"
+        transform="rotate(-24 12 12)"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function formatSourceStatusLabel(status: string | undefined): string {
+  switch (status) {
+    case "available":
+      return "Catalog ready";
+    case "phase_01_pending":
+      return "Phase 01 pending";
+    case "not_configured":
+      return "Credentials unset";
+    case "unavailable":
+      return "Unavailable";
+    default:
+      return "Checking backend";
+  }
+}
+
+function SidebarContent({
+  collapsed,
+  onNavigate,
+  mobileCloseButton,
+}: {
+  collapsed: boolean;
+  onNavigate?: () => void;
+  mobileCloseButton?: boolean;
+}) {
+  const pathname = usePathname();
+  const { toggleSidebar, health } = useAtlas();
+
+  const sentinelSource = health?.data?.sources.find(
+    (s) => s.id === "sentinel-2-l2a",
+  );
+  const emitSource = health?.data?.sources.find(
+    (s) => s.id === "nasa-emit-l2a",
+  );
+
+  return (
+    <div className="flex h-full flex-col justify-between bg-atlas-surface">
+      <div>
+        <div
+          className={`flex h-16 items-center border-b border-atlas-border px-3 ${
+            collapsed ? "justify-center" : "justify-between"
+          }`}
+        >
+          <Link
+            href="/"
+            onClick={onNavigate}
+            aria-label="SpectraEarth Overview"
+            title="SpectraEarth"
+            className="flex items-center gap-2.5 rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+          >
+            <OrbitalMark />
+            {!collapsed && (
+              <div className="leading-tight">
+                <span className="block font-heading text-sm font-semibold tracking-tight text-atlas-text">
+                  SpectraEarth
+                </span>
+                <span className="block font-mono text-[10px] uppercase tracking-wider text-atlas-muted">
+                  SDG-01 Atlas
+                </span>
+              </div>
+            )}
+          </Link>
+
+          {mobileCloseButton ? (
+            <button
+              type="button"
+              onClick={onNavigate}
+              aria-label="Close navigation menu"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : (
+            !collapsed && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-expanded={true}
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              >
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )
+          )}
+        </div>
+
+        {!mobileCloseButton && collapsed && (
+          <div className="flex justify-center border-b border-atlas-border py-2">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-expanded={false}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            >
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <nav aria-label="Primary navigation" className="space-y-1 p-2.5">
+          {ATLAS_NAV_ITEMS.map((item) => {
+            const isActive =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(item.href);
+
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={onNavigate}
+                aria-current={isActive ? "page" : undefined}
+                aria-label={item.label}
+                title={collapsed ? item.label : undefined}
+                className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                  collapsed ? "justify-center" : ""
+                } ${
+                  isActive
+                    ? "border border-atlas-primary/25 bg-atlas-primary/10 text-atlas-primary"
+                    : "border border-transparent text-atlas-muted hover:bg-atlas-bg hover:text-atlas-text"
+                }`}
+              >
+                <NavIcon id={item.id} />
+                {!collapsed && <span className="truncate">{item.label}</span>}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-atlas-border p-3">
+        {collapsed ? (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Satellite sources: Sentinel-2 L2A and NASA EMIT L2A. Expand sidebar for details."
+              title="Satellite sources: Sentinel-2 L2A & NASA EMIT L2A"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-atlas-border text-atlas-muted hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            >
+              <Satellite className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <section aria-label="Satellite sources" className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+              <Satellite className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Satellite Sources</span>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-atlas-border bg-atlas-bg/60 p-2.5 text-xs">
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-medium text-atlas-text">
+                    Sentinel-2 L2A
+                  </span>
+                  <span className="tabular-mono text-[11px] text-atlas-muted">
+                    10–20 m
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-atlas-muted">
+                  {health?.reachable
+                    ? formatSourceStatusLabel(sentinelSource?.status)
+                    : "API offline"}
+                </p>
+              </div>
+
+              <div className="border-t border-atlas-border pt-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-medium text-atlas-text">
+                    NASA EMIT L2A
+                  </span>
+                  <span className="tabular-mono text-[11px] text-atlas-muted">
+                    60 m
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-atlas-muted">
+                  {health?.reachable
+                    ? formatSourceStatusLabel(emitSource?.status)
+                    : "API offline"}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Sidebar() {
+  const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = useAtlas();
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen, setMobileNavOpen]);
+
+  return (
+    <>
+      {/* Desktop persistent collapsible sidebar */}
+      <aside
+        aria-label="Workspace sidebar"
+        className={`hidden shrink-0 border-r border-atlas-border bg-atlas-surface transition-[width] duration-150 lg:block ${
+          sidebarCollapsed ? "w-16" : "w-[232px]"
+        }`}
+      >
+        <div className="sticky top-0 h-screen">
+          <SidebarContent collapsed={sidebarCollapsed} />
+        </div>
+      </aside>
+
+      {/* Mobile/tablet keyboard-accessible drawer */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation drawer"
+        >
+          <div
+            className="fixed inset-0 bg-atlas-text/25"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-64 max-w-[85vw] border-r border-atlas-border bg-atlas-surface shadow-sm">
+            <SidebarContent
+              collapsed={false}
+              mobileCloseButton
+              onNavigate={() => setMobileNavOpen(false)}
+            />
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}
