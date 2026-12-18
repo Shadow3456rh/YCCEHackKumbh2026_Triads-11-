@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.providers.base import ProviderError
+from app.schemas.cubes import NormalizedCubeMetadata, PrepareSceneRequest
 from app.schemas.scenes import (
     SceneListResponse,
     SceneRecord,
@@ -41,6 +43,25 @@ def list_scenes(
         offset=offset,
     )
     return SceneListResponse(items=items, total=total)
+
+
+@router.post("/{scene_id:path}/prepare", response_model=NormalizedCubeMetadata)
+def prepare_scene(
+    scene_id: str,
+    request: Request,
+    payload: PrepareSceneRequest | None = None,
+) -> NormalizedCubeMetadata:
+    """Normalize a registered live or local scene into an aligned reflectance cube."""
+    normalizer = request.app.state.normalizer
+    req = payload or PrepareSceneRequest()
+    try:
+        return normalizer.normalize_scene(scene_id, aoi=req.aoi, force=req.force)
+    except ProviderError as exc:
+        status_code = 404 if exc.error_code == "SCENE_NOT_FOUND" else 422
+        raise HTTPException(
+            status_code=status_code,
+            detail={"error_code": exc.error_code, "message": exc.message},
+        ) from exc
 
 
 @router.get("/{scene_id:path}", response_model=SceneRecord)

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import router as v1_router
 from app.config import Settings, get_settings
+from app.geo.normalizer import SceneNormalizer
 from app.jobs.manager import JobManager
 from app.providers.base import AcquisitionProvider
 from app.providers.emit import EmitProvider
@@ -19,6 +20,7 @@ from app.providers.sentinel2 import Sentinel2Provider
 from app.registry.store import RegistryStore
 from app.schemas.health import HealthResponse, ReadinessResponse, SourceStatus
 from app.schemas.scenes import SensorType
+from app.storage.cube_store import CubeStore
 
 
 def create_app(
@@ -42,6 +44,8 @@ def create_app(
         "emit": EmitProvider(cfg),
     }
     local_provider = LocalDatasetProvider(cfg)
+    cube_store = CubeStore(cfg.data_dir)
+    normalizer = SceneNormalizer(settings=cfg, registry=registry, cube_store=cube_store)
     job_manager = JobManager(registry=registry, providers=providers, settings=cfg)
 
     app = FastAPI(
@@ -53,6 +57,8 @@ def create_app(
     app.state.registry = registry
     app.state.providers = providers
     app.state.local_provider = local_provider
+    app.state.cube_store = cube_store
+    app.state.normalizer = normalizer
     app.state.job_manager = job_manager
 
     app.add_middleware(

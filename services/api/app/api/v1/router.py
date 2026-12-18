@@ -17,9 +17,9 @@ def api_v1_status() -> dict[str, str]:
     """Return current API v1 capability status."""
     return {
         "api_version": "v1",
-        "phase": "02-local-dataset",
+        "phase": "03-normalization",
         "detail": (
-            "Live Sentinel-2/EMIT ingestion and offline local dataset import active; "
-            "normalization, spectral physics, pixel, tile, and report APIs follow in Phases 03-08."
+            "Live/local ingestion and geospatial cube normalization active; "
+            "spectral physics, pixel, tile, and report APIs follow in Phases 04-08."
         ),
     }
