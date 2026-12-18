@@ -53,6 +53,16 @@ _QUALITY_RGBA: dict[int, tuple[int, int, int, int]] = {
 }
 
 
+# Operational cloud/shadow mask overlay (clear sky transparent so it layers cleanly on any map)
+_CLOUD_MASK_RGBA: dict[int, tuple[int, int, int, int]] = {
+    0: (0, 0, 0, 0),          # Outside / NoData -> transparent
+    1: (0, 0, 0, 0),          # Eligible clear land -> transparent
+    2: (224, 242, 254, 215),  # Cloud / cirrus / snow -> crisp sky-white veil
+    3: (30, 41, 59, 175),     # Cloud shadow / water -> cool slate shadow
+    4: (148, 163, 184, 110),  # Bright roof / bare soil -> subtle muted wash
+}
+
+
 def _build_lut(mapping: dict[int, tuple[int, int, int, int]]) -> np.ndarray:
     lut = np.zeros((256, 4), dtype=np.uint8)
     for code, rgba in mapping.items():
@@ -74,6 +84,7 @@ def _build_ndvi_lut() -> np.ndarray:
 
 _STRESS_LUT = _build_lut(_SEVERITY_RGBA)
 _QUALITY_LUT = _build_lut(_QUALITY_RGBA)
+_CLOUD_MASK_LUT = _build_lut(_CLOUD_MASK_RGBA)
 _NDVI_LUT = _build_ndvi_lut()
 
 
@@ -236,6 +247,28 @@ class TileService:
                         label="High NDVI (>= 0.8)",
                         color_hex="#1E40AF",
                         description="Dense green vegetation",
+                    ),
+                ],
+            ),
+            TileLayerInfo(
+                layer="cloud_mask",
+                label="Cloud & Shadow Mask Overlay",
+                tile_url_template=f"{base}/cloud_mask/{{z}}/{{x}}/{{y}}.png",
+                legend=[
+                    LegendEntry(
+                        label="Cloud / Cirrus",
+                        color_hex="#E0F2FE",
+                        description="Masked cloud or high-cirrus pixels excluded from scoring",
+                    ),
+                    LegendEntry(
+                        label="Shadow / Water",
+                        color_hex="#1E293B",
+                        description="Cloud shadow or water surface excluded from scoring",
+                    ),
+                    LegendEntry(
+                        label="Soil / Roof",
+                        color_hex="#94A3B8",
+                        description="Bare soil or bright impervious roof excluded from scoring",
                     ),
                 ],
             ),
@@ -492,7 +525,7 @@ class TileService:
         dst_transform: Affine,
     ) -> bytes:
         arr_3hw, src_tr, src_crs = self._get_derived_source(meta)
-        band_idx = {"stress": 0, "quality": 1, "ndvi": 2}[layer]
+        band_idx = {"stress": 0, "quality": 1, "cloud_mask": 1, "ndvi": 2}[layer]
         sentinel_nodata = 255 if layer == "stress" else 0
 
         dst_arr = np.full((_TILE_SIZE, _TILE_SIZE), sentinel_nodata, dtype=np.uint8)
@@ -511,6 +544,14 @@ class TileService:
         if np.all(dst_arr == sentinel_nodata):
             return _TRANSPARENT_PNG_BYTES
 
-        lut = _STRESS_LUT if layer == "stress" else _QUALITY_LUT if layer == "quality" else _NDVI_LUT
+        lut = (
+            _STRESS_LUT
+            if layer == "stress"
+            else _QUALITY_LUT
+            if layer == "quality"
+            else _CLOUD_MASK_LUT
+            if layer == "cloud_mask"
+            else _NDVI_LUT
+        )
         rgba = lut[dst_arr]
         return _rgba_to_png(rgba)

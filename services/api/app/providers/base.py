@@ -16,6 +16,24 @@ from shapely.geometry import shape
 from app.schemas.scenes import AOIInput, SceneRecord, SceneSearchRequest
 
 T = TypeVar("T")
+ProgressCallback = Callable[[int, int, str], None]
+
+# Shared GDAL HTTP range-read tuning for fast, bounded COG window downloads.
+FAST_GDAL_COG_ENV: dict[str, str] = {
+    "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+    "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff",
+    "GDAL_HTTP_MULTIRANGE": "YES",
+    "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
+    "GDAL_HTTP_MULTIPLEX": "YES",
+    "GDAL_HTTP_TCP_KEEPALIVE": "YES",
+    "GDAL_HTTP_TIMEOUT": "20",
+    "GDAL_HTTP_CONNECTTIMEOUT": "10",
+    "GDAL_HTTP_MAX_RETRY": "2",
+    "GDAL_HTTP_RETRY_DELAY": "0.5",
+    "CPL_VSIL_CURL_CHUNK_SIZE": "131072",
+    "VSI_CACHE": "TRUE",
+    "VSI_CACHE_SIZE": "67108864",
+}
 
 
 class ProviderError(Exception):
@@ -172,5 +190,6 @@ class AcquisitionProvider(ABC):
         aoi: AOIInput,
         output_dir: Path,
         bands: list[str] | None = None,
+        progress_cb: ProgressCallback | None = None,
     ) -> SceneRecord:
         """Fetch bounded AOI assets locally and write canonical manifest.json."""

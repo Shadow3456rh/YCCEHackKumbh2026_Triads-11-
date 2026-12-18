@@ -369,8 +369,11 @@ class EmitProvider(AcquisitionProvider):
         aoi: AOIInput,
         output_dir: Path,
         bands: list[str] | None = None,
+        progress_cb: Callable[[int, int, str], None] | None = None,
     ) -> SceneRecord:
         del bands
+        if progress_cb is not None:
+            progress_cb(0, 1, "EMIT NetCDF")
         granule, collection_id, version = self._find_granule(source_item_id)
         record = _granule_to_scene_record(
             granule,
@@ -453,6 +456,8 @@ class EmitProvider(AcquisitionProvider):
             warnings.append("EMIT location/GLT group not detected during quick header inspection.")
 
         final_status = "fetched_raw" if record.fully_covers_aoi is not False else "partial_coverage"
+        if progress_cb is not None:
+            progress_cb(1, 1, "EMIT NetCDF")
         updated_record = record.model_copy(
             update={
                 "bands": band_summary,

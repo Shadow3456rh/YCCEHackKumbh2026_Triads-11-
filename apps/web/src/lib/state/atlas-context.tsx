@@ -21,7 +21,7 @@ import type {
   AnalysisSummaryResponse,
   SceneRecord,
   SceneTileMetadataResponse,
-  SearchSensorFilter,
+  SensorType,
   TileLayerType,
 } from "@/lib/api/types";
 
@@ -64,14 +64,25 @@ export interface PixelCoordinate {
   lat: number;
 }
 
+export interface NoDataNotice {
+  sensor: SensorType;
+  title: string;
+  message: string;
+  source: "switch" | "search";
+}
+
 interface AtlasContextValue {
   regionId: string;
   setRegionId: (id: string) => void;
   customRegion: RegionOption | null;
   setCustomRegion: (region: RegionOption | null) => void;
   selectedRegion: RegionOption | null;
-  selectedSensor: SearchSensorFilter;
-  setSelectedSensor: (sensor: SearchSensorFilter) => void;
+  selectedSensor: SensorType;
+  setSelectedSensor: (sensor: SensorType) => void;
+  selectSatellite: (sensor: SensorType) => void;
+  noDataNotice: NoDataNotice | null;
+  showNoDataNotice: (notice: NoDataNotice) => void;
+  dismissNoDataNotice: () => void;
   mode: AcquisitionMode;
   setMode: (mode: AcquisitionMode) => void;
   scenes: SceneRecord[];
@@ -129,8 +140,9 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   const [customRegion, setCustomRegionState] = useState<RegionOption | null>(
     null,
   );
-  const [selectedSensor, setSelectedSensor] =
-    useState<SearchSensorFilter>("all");
+  const [selectedSensor, setSelectedSensorState] =
+    useState<SensorType>("sentinel2");
+  const [noDataNotice, setNoDataNotice] = useState<NoDataNotice | null>(null);
   const [mode, setMode] = useState<AcquisitionMode>("live");
   const [scenes, setScenes] = useState<SceneRecord[]>([]);
   const [loadingScenes, setLoadingScenes] = useState<boolean>(false);
@@ -360,6 +372,49 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const showNoDataNotice = useCallback((notice: NoDataNotice) => {
+    setNoDataNotice(notice);
+  }, []);
+
+  const dismissNoDataNotice = useCallback(() => {
+    setNoDataNotice(null);
+  }, []);
+
+  const setSelectedSensor = useCallback((sensor: SensorType) => {
+    setSelectedSensorState(sensor);
+  }, []);
+
+  const selectSatellite = useCallback(
+    (sensor: SensorType) => {
+      setSelectedSensorState(sensor);
+      setNoDataNotice(null);
+
+      const matching = scenes.filter((item) => item.sensor === sensor);
+      const current = scenes.find((item) => item.scene_id === selectedSceneId);
+      if (current && current.sensor !== sensor) {
+        setSelectedSceneId(null);
+        setSelectedDate(null);
+        setSelectedPixel(null);
+      }
+
+      if (!loadingScenes && matching.length === 0) {
+        const label =
+          sensor === "sentinel2"
+            ? "Sentinel-2 L2A"
+            : sensor === "emit"
+              ? "NASA EMIT L2A"
+              : "Landsat 8/9 L2";
+        setNoDataNotice({
+          sensor,
+          source: "switch",
+          title: `No saved ${label} data yet`,
+          message: `You switched to ${label}, but no images for this satellite are saved locally yet. Search online in Data Explorer to download one.`,
+        });
+      }
+    },
+    [scenes, selectedSceneId, loadingScenes],
+  );
+
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -389,6 +444,10 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       selectedRegion,
       selectedSensor,
       setSelectedSensor,
+      selectSatellite,
+      noDataNotice,
+      showNoDataNotice,
+      dismissNoDataNotice,
       mode,
       setMode,
       scenes,
@@ -427,6 +486,11 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       setCustomRegion,
       selectedRegion,
       selectedSensor,
+      setSelectedSensor,
+      selectSatellite,
+      noDataNotice,
+      showNoDataNotice,
+      dismissNoDataNotice,
       mode,
       scenes,
       loadingScenes,

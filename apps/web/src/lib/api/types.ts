@@ -5,7 +5,7 @@
 export type SensorType = "sentinel2" | "emit" | "landsat";
 export type SearchSensorFilter = "sentinel2" | "emit" | "landsat" | "all";
 export type AcquisitionMode = "live" | "local";
-export type TileLayerType = "rgb" | "stress" | "quality" | "ndvi";
+export type TileLayerType = "rgb" | "stress" | "quality" | "ndvi" | "cloud_mask";
 
 export type SceneAvailabilityStatus =
   | "discovered"
@@ -296,5 +296,96 @@ export interface AnalysisSummaryResponse {
   exclusion_reason_counts: Record<string, intLike>;
   naive_baseline_flagged_pixels: number;
   config_version: string;
+  timing_ms: number;
+}
+
+export type RiskLevel = "low" | "watch" | "elevated" | "critical";
+
+export interface SceneIntelligenceRequest {
+  scene_id: string;
+  aoi?: AOIInput | null;
+  max_clusters?: number;
+  seed?: number;
+}
+
+export interface CloudMaskSummary {
+  total_pixels: number;
+  clear_sky_pixels: number;
+  eligible_crop_pixels: number;
+  cloud_pixels: number;
+  shadow_pixels: number;
+  water_snow_pixels: number;
+  soil_roof_pixels: number;
+  nodata_or_invalid_pixels: number;
+  clear_sky_pct: number;
+  cloud_masked_pct: number;
+  shadow_masked_pct: number;
+  other_excluded_pct: number;
+  mask_layer_used: string;
+  summary_label: string;
+}
+
+export interface MLFeatureWeight {
+  feature_id: string;
+  label: string;
+  importance_pct: number;
+  healthy_core_mean: number | null;
+  stressed_mean: number | null;
+}
+
+export interface MLModelMetadata {
+  model_name: string;
+  model_version: string;
+  algorithm: string;
+  training_mode: "scene_adaptive_unsupervised_provisional";
+  validation_status: "unvalidated_no_ground_truth_labels";
+  seed: number;
+  reference_core_pixels: number;
+  evaluated_pixels: number;
+  cluster_count: number;
+  silhouette_score: number | null;
+  feature_names: string[];
+  has_red_edge: boolean;
+}
+
+export interface FieldClusterZone {
+  zone_id: string;
+  rank: number;
+  cluster_label: string;
+  risk_level: RiskLevel;
+  centroid_lon: number;
+  centroid_lat: number;
+  bbox_wgs84: [number, number, number, number];
+  pixel_count: number;
+  area_ha: number;
+  mean_health_score_0_100: number;
+  mean_stress_0_100: number;
+  ml_risk_score_0_100: number;
+  anomaly_score_0_100: number;
+  mean_ndvi: number | null;
+  mean_ndre: number | null;
+  mean_ndmi: number | null;
+  mean_sam_angle: number | null;
+  dominant_driver: string;
+  recommended_action: string;
+}
+
+export interface SceneIntelligenceResponse {
+  scene_id: string;
+  sensor: SensorType;
+  acquired_at: string;
+  analysis_resolution_m: number;
+  cloud_mask: CloudMaskSummary;
+  ml_model: MLModelMetadata;
+  predicted_risk_counts: Record<string, number>;
+  predicted_risk_area_ha: Record<string, number>;
+  at_risk_area_ha: number;
+  anomaly_area_ha: number;
+  healthy_core_area_ha: number;
+  mean_ml_risk_0_100: number | null;
+  feature_weights: MLFeatureWeight[];
+  clusters: FieldClusterZone[];
+  headline: string;
+  uncertainty_note: string;
   timing_ms: number;
 }

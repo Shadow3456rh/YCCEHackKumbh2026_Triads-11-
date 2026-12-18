@@ -1,40 +1,93 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Cloud,
+  Crosshair,
+  Download,
+  MapPin,
+  Search,
+  Sparkles,
+} from "lucide-react";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { MapCompareView } from "@/components/maps/MapCompareView";
 import { MapLegend } from "@/components/maps/MapLegend";
-import { ApiError } from "@/lib/api/client";
 import {
   getJobStatus,
-  importLocalDataset,
   prepareScene,
   searchScenes,
   startFetchJob,
   triggerRefresh,
-  uploadLocalDataset,
 } from "@/lib/api/scenes";
 import type {
   JobStatus,
   ProviderSearchStatus,
   SceneRecord,
-  SearchSensorFilter,
-  SensorType,
 } from "@/lib/api/types";
 import {
   formatProviderStatusPlain,
-  formatSceneAge,
   formatSensorName,
-  sceneStatusTag,
-  sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
 import { formatCoordinates } from "@/lib/geo/location";
 import { useAtlas } from "@/lib/state/atlas-context";
 
-type ExplorerTab = "live" | "local";
+type ExplorerStep = "area" | "search";
+
+const SATELLITE_GUIDANCE = {
+  sentinel2: "10–20 m field detail with early leaf-stress detection.",
+  emit: "60 m deep spectral scan with 285 light bands.",
+  landsat: "30 m surface view with thermal band & cloud-gap fill.",
+} as const;
+
+function cloudIntensityLabel(pct: number): string {
+  if (pct <= 10) return "Clear sky only";
+  if (pct <= 25) return "Light clouds";
+  if (pct <= 50) return "Balanced mix";
+  if (pct <= 75) return "Moderate clouds";
+  return "Include cloudy passes";
+}
+
+function makeBoxAroundPoint(
+  lon: number,
+  lat: number,
+  halfDeg = 0.08,
+): [number, number, number, number] {
+  const clampLon = (v: number) => Math.max(-180, Math.min(180, v));
+  const clampLat = (v: number) => Math.max(-85, Math.min(85, v));
+  return [
+    Number(clampLon(lon - halfDeg).toFixed(4)),
+    Number(clampLat(lat - halfDeg).toFixed(4)),
+    Number(clampLon(lon + halfDeg).toFixed(4)),
+    Number(clampLat(lat + halfDeg).toFixed(4)),
+  ];
+}
+
+function cloudBadge(cloudPct: number | null): { text: string; tone: string } {
+  if (cloudPct === null || !Number.isFinite(cloudPct)) {
+    return { text: "Cloud info unavailable", tone: "bg-atlas-bg text-atlas-muted" };
+  }
+  if (cloudPct <= 10) {
+    return {
+      text: `Clear · ${cloudPct.toFixed(0)}% clouds`,
+      tone: "bg-atlas-skySoft text-atlas-primary",
+    };
+  }
+  if (cloudPct <= 30) {
+    return {
+      text: `Light clouds · ${cloudPct.toFixed(0)}%`,
+      tone: "bg-atlas-skyTint text-atlas-text",
+    };
+  }
+  return {
+    text: `Cloud masked · ${cloudPct.toFixed(0)}%`,
+    tone: "bg-atlas-bg text-atlas-muted",
+  };
+}
 
 export function DataExplorerView() {
   const router = useRouter();
@@ -42,12 +95,8 @@ export function DataExplorerView() {
     selectedRegion,
     setCustomRegion,
     selectedSensor,
-    setSelectedSensor,
-    mode,
-    setMode,
-    scenes,
+    showNoDataNotice,
     refreshScenes,
-    upsertSceneInList,
     selectedSceneId,
     selectedScene,
     selectScene,
@@ -61,20 +110,30 @@ export function DataExplorerView() {
     reloadRuntimeSceneData,
   } = useAtlas();
 
-  const [tab, setTab] = useState<ExplorerTab>(mode);
+  const [step, setStep] = useState<ExplorerStep>("area");
 
-  // Live search state
   const defaultBbox = selectedRegion?.bbox ?? [78.75, 20.85, 79.05, 21.15];
-  const [minLon, setMinLon] = useState<string>(defaultBbox[0].toString());
-  const [minLat, setMinLat] = useState<string>(defaultBbox[1].toString());
-  const [maxLon, setMaxLon] = useState<string>(defaultBbox[2].toString());
-  const [maxLat, setMaxLat] = useState<string>(defaultBbox[3].toString());
-  const [searchSensor, setSearchSensor] =
-    useState<SearchSensorFilter>(selectedSensor);
+  const [minLon, setMinLon] = useState<string>(defaultBbox[0].toFixed(4));
+  const [minLat, setMinLat] = useState<string>(defaultBbox[1].toFixed(4));
+  const [maxLon, setMaxLon] = useState<string>(defaultBbox[2].toFixed(4));
+  const [maxLat, setMaxLat] = useState<string>(defaultBbox[3].toFixed(4));
+  const [areaLabel, setAreaLabel] = useState<string>(
+    selectedRegion?.label ?? "Plotted Map Area",
+  );
 
-  useEffect(() => {
-    setSearchSensor(selectedSensor);
-  }, [selectedSensor]);
+  // Quick point plot inputs for effortless coordinate entry
+  const [pinLat, setPinLat] = useState<string>(
+    ((defaultBbox[1] + defaultBbox[3]) / 2).toFixed(4),
+  );
+  const [pinLon, setPinLon] = useState<string>(
+    ((defaultBbox[0] + defaultBbox[2]) / 2).toFixed(4),
+  );
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [hasPlottedArea, setHasPlottedArea] = useState<boolean>(
+    Boolean(selectedRegion),
+  );
+
+  // Search parameters (Step 2)
   const [startDate, setStartDate] = useState<string>("2025-11-01");
   const [endDate, setEndDate] = useState<string>("2026-12-31");
   const [maxCloud, setMaxCloud] = useState<string>("40");
@@ -87,43 +146,82 @@ export function DataExplorerView() {
     ProviderSearchStatus[]
   >([]);
   const [activeJob, setActiveJob] = useState<JobStatus | null>(null);
-
-  // Local import state
-  const [localPath, setLocalPath] = useState<string>("");
-  const [localSensor, setLocalSensor] = useState<"" | SensorType>("");
-  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
-  const [importing, setImporting] = useState(false);
-  const [importMessage, setImportMessage] = useState<string | null>(null);
-  const [importWarnings, setImportWarnings] = useState<string[]>([]);
-  const [importError, setImportError] = useState<string | null>(null);
-
-  // Scene preparation & map AOI draw state
-  const [preparingSceneId, setPreparingSceneId] = useState<string | null>(null);
-  const [prepareError, setPrepareError] = useState<string | null>(null);
   const [drawAoiMode, setDrawAoiMode] = useState<boolean>(false);
-  const [showCoords, setShowCoords] = useState<boolean>(false);
 
+  // Clear stale search results whenever centralized satellite changes
   useEffect(() => {
-    setTab(mode);
-  }, [mode]);
+    setDiscoveredItems([]);
+    setProviderStatuses([]);
+    setSearchError(null);
+    setActiveJob(null);
+  }, [selectedSensor]);
 
-  useEffect(() => {
-    if (!selectedRegion) return;
-    setMinLon(selectedRegion.bbox[0].toString());
-    setMinLat(selectedRegion.bbox[1].toString());
-    setMaxLon(selectedRegion.bbox[2].toString());
-    setMaxLat(selectedRegion.bbox[3].toString());
-  }, [selectedRegion]);
+  const applyBbox = useCallback(
+    (bbox: [number, number, number, number], label = "Selected Map Area") => {
+      setMinLon(bbox[0].toFixed(4));
+      setMinLat(bbox[1].toFixed(4));
+      setMaxLon(bbox[2].toFixed(4));
+      setMaxLat(bbox[3].toFixed(4));
+      setPinLon(((bbox[0] + bbox[2]) / 2).toFixed(4));
+      setPinLat(((bbox[1] + bbox[3]) / 2).toFixed(4));
+      setAreaLabel(label);
+      setHasPlottedArea(true);
+      setPinError(null);
+      setCustomRegion({
+        id: "custom-location-aoi",
+        label,
+        stateName: "",
+        bboxLabel: `${formatCoordinates(bbox[0], bbox[1], 2)} – ${formatCoordinates(bbox[2], bbox[3], 2)}`,
+        bbox,
+      });
+    },
+    [setCustomRegion],
+  );
 
   const parsedBbox: [number, number, number, number] | null = (() => {
     const nums = [minLon, minLat, maxLon, maxLat].map((v) => Number(v));
     if (nums.some((n) => !Number.isFinite(n))) return null;
+    if (nums[0] >= nums[2] || nums[1] >= nums[3]) return null;
     return [nums[0], nums[1], nums[2], nums[3]];
   })();
 
-  const handleTabChange = (nextTab: ExplorerTab) => {
-    setTab(nextTab);
-    setMode(nextTab);
+  const handlePlotPoint = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lat = Number(pinLat);
+    const lon = Number(pinLon);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -85 ||
+      lat > 85 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      setPinError("Enter valid Latitude (−85 to 85) and Longitude (−180 to 180).");
+      return;
+    }
+    const bbox = makeBoxAroundPoint(lon, lat);
+    applyBbox(bbox, `${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E`);
+    setSelectedPixel({ lon, lat });
+  };
+
+  const handleMapClickPlot = useCallback(
+    (lon: number, lat: number) => {
+      if (step === "area") {
+        const bbox = makeBoxAroundPoint(lon, lat);
+        applyBbox(bbox, `${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E`);
+      }
+      setSelectedPixel({ lon, lat });
+    },
+    [step, applyBbox, setSelectedPixel],
+  );
+
+  const handleToggleDrawAoi = () => {
+    setDrawAoiMode((prev) => {
+      const next = !prev;
+      if (next) selectScene(null);
+      return next;
+    });
   };
 
   const runSearch = async (bbox: [number, number, number, number]) => {
@@ -132,7 +230,7 @@ export function DataExplorerView() {
     try {
       const cloudVal = maxCloud.trim() ? Number(maxCloud) : null;
       const result = await searchScenes({
-        sensor: searchSensor,
+        sensor: selectedSensor,
         aoi: { bbox },
         start_date: startDate,
         end_date: endDate,
@@ -142,9 +240,21 @@ export function DataExplorerView() {
       });
       setDiscoveredItems(result.items);
       setProviderStatuses(result.provider_statuses);
+
+      if (result.items.length === 0) {
+        const statusMsg = result.provider_statuses[0]?.message;
+        showNoDataNotice({
+          sensor: selectedSensor,
+          source: "search",
+          title: `No ${formatSensorName(selectedSensor)} images found`,
+          message:
+            statusMsg ||
+            "No satellite passes matched this area, date range, and cloud limit. Try widening the dates or raising Max Clouds %.",
+        });
+      }
     } catch (err) {
       setSearchError(
-        err instanceof Error ? err.message : "Live catalog search failed",
+        err instanceof Error ? err.message : "Live satellite search failed.",
       );
     } finally {
       setSearching(false);
@@ -154,27 +264,15 @@ export function DataExplorerView() {
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!parsedBbox) {
-      setSearchError("Enter valid numeric WGS84 bounding coordinates.");
+      setSearchError("Go back to Step 1 and plot a valid map area first.");
       return;
     }
     await runSearch(parsedBbox);
   };
 
-  const handleToggleDrawAoi = () => {
-    setDrawAoiMode((prev) => {
-      const next = !prev;
-      if (next) {
-        selectScene(null);
-        setTab("live");
-        setMode("live");
-      }
-      return next;
-    });
-  };
-
   const handleRefreshCatalog = async () => {
     if (!parsedBbox) {
-      setSearchError("Enter valid WGS84 coordinates before checking updates.");
+      setSearchError("Go back to Step 1 and plot a valid map area first.");
       return;
     }
     setSearching(true);
@@ -182,7 +280,7 @@ export function DataExplorerView() {
     try {
       const cloudVal = maxCloud.trim() ? Number(maxCloud) : null;
       const job = await triggerRefresh({
-        sensor: searchSensor,
+        sensor: selectedSensor,
         aoi: { bbox: parsedBbox },
         start_date: startDate,
         end_date: endDate,
@@ -195,14 +293,14 @@ export function DataExplorerView() {
       await refreshScenes();
     } catch (err) {
       setSearchError(
-        err instanceof Error ? err.message : "Catalog refresh failed",
+        err instanceof Error ? err.message : "Could not check for updates.",
       );
     } finally {
       setSearching(false);
     }
   };
 
-  const handleFetchAndAnalyze = async (item: SceneRecord) => {
+  const handleFetchAndOpen = async (item: SceneRecord, openMicroscope: boolean) => {
     if (!parsedBbox) return;
     setFetchingItemId(item.source_item_id);
     setSearchError(null);
@@ -215,7 +313,8 @@ export function DataExplorerView() {
       });
       setActiveJob(job);
 
-      for (let attempt = 0; attempt < 90; attempt++) {
+      // Fast polling for snappy parallel band download feedback
+      for (let attempt = 0; attempt < 220; attempt++) {
         if (
           job.state === "ready" ||
           job.state === "error" ||
@@ -223,13 +322,13 @@ export function DataExplorerView() {
         ) {
           break;
         }
-        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => setTimeout(r, attempt < 16 ? 450 : 900));
         job = await getJobStatus(job.job_id);
         setActiveJob(job);
       }
 
       if (job.state === "error") {
-        setSearchError(job.message || "Fetch job failed.");
+        setSearchError(job.message || "Download failed.");
         return;
       }
 
@@ -237,7 +336,8 @@ export function DataExplorerView() {
         setActiveJob({
           ...job,
           state: "running",
-          message: `Downloaded raw bands for ${job.scene_id}; normalizing reflectance cube…`,
+          progress_if_known: 0.96,
+          message: "Building map layers & cloud mask…",
         });
         await prepareScene(job.scene_id, {});
         await refreshScenes();
@@ -246,715 +346,509 @@ export function DataExplorerView() {
         setActiveJob({
           ...job,
           state: "ready",
-          message: `Prepared ${job.scene_id} for live pixel inspection and map tiles.`,
+          progress_if_known: 1.0,
+          message: "Image ready with cloud masking!",
         });
+        const hasSelectedCoord = Boolean(selectedPixel) || hasPlottedArea;
+        if (hasSelectedCoord && !selectedPixel && parsedBbox) {
+          setSelectedPixel({
+            lon: Number(((parsedBbox[0] + parsedBbox[2]) / 2).toFixed(5)),
+            lat: Number(((parsedBbox[1] + parsedBbox[3]) / 2).toFixed(5)),
+          });
+        }
+        if (openMicroscope || hasSelectedCoord) {
+          router.push("/microscope");
+        }
       }
     } catch (err) {
       setSearchError(
         err instanceof Error
           ? err.message
-          : "Failed to fetch and prepare scene",
+          : "Could not download and prepare image.",
       );
     } finally {
       setFetchingItemId(null);
     }
   };
 
-  const handleLocalImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!localPath.trim()) {
-      setImportError("Provide an allowlisted directory, manifest JSON, or .nc file path.");
-      return;
-    }
-    setImporting(true);
-    setImportError(null);
-    setImportMessage(null);
-    setImportWarnings([]);
-
-    try {
-      const res = await importLocalDataset({
-        input_path: localPath.trim(),
-        sensor: localSensor || null,
-        aoi: parsedBbox ? { bbox: parsedBbox } : null,
-      });
-      upsertSceneInList(res.scene);
-      selectScene(res.scene.scene_id);
-      setImportWarnings(res.validation_warnings);
-      setImportMessage(
-        `${res.created ? "Imported" : "Re-verified idempotent"} scene ${res.scene.scene_id}.`,
-      );
-    } catch (err) {
-      setImportError(
-        err instanceof ApiError
-          ? `${err.errorCode ?? "IMPORT_ERROR"}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : "Local import failed",
-      );
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const handleUploadImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (uploadFiles.length === 0) {
-      setImportError("Select local manifest/COG or EMIT NetCDF files to upload.");
-      return;
-    }
-    setImporting(true);
-    setImportError(null);
-    setImportMessage(null);
-    setImportWarnings([]);
-
-    try {
-      const res = await uploadLocalDataset(
-        uploadFiles,
-        localSensor || undefined,
-      );
-      upsertSceneInList(res.scene);
-      selectScene(res.scene.scene_id);
-      setImportWarnings(res.validation_warnings);
-      setImportMessage(`Uploaded and registered ${res.scene.scene_id}.`);
-      setUploadFiles([]);
-    } catch (err) {
-      setImportError(
-        err instanceof ApiError
-          ? `${err.errorCode ?? "UPLOAD_ERROR"}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : "Upload failed",
-      );
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const handlePrepare = async (sceneId: string, openMicroscope = false) => {
-    setPreparingSceneId(sceneId);
-    setPrepareError(null);
-    try {
-      await prepareScene(sceneId, {});
-      await refreshScenes();
-      selectScene(sceneId);
-      reloadRuntimeSceneData();
-      if (openMicroscope) {
-        router.push("/microscope");
-      }
-    } catch (err) {
-      setPrepareError(
-        err instanceof ApiError
-          ? `${err.errorCode ?? "PREPARE_ERROR"}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : "Scene preparation failed",
-      );
-    } finally {
-      setPreparingSceneId(null);
-    }
-  };
-
-  const sortedScenes = sortScenesForUi(scenes);
-
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Left acquisition & scene selection panel */}
-        <section
-          aria-label="Satellite acquisition and local dataset controls"
-          className="atlas-card space-y-4 p-4 xl:col-span-4"
-        >
-          <div
-            role="tablist"
-            aria-label="Data acquisition mode"
-            className="grid grid-cols-2 rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
+    <div key={selectedSensor} className="atlas-enter space-y-4">
+      {/* Compact Two-Step Progress Header */}
+      <section
+        aria-label="Data explorer steps"
+        className="atlas-card flex flex-wrap items-center justify-between gap-3 bg-[linear-gradient(135deg,#FFFFFF_0%,#F2F7FF_100%)] px-4 py-3"
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setStep("area")}
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-semibold transition-all duration-200 ${
+              step === "area"
+                ? "bg-atlas-primary text-white shadow-sm"
+                : "bg-atlas-skySoft text-atlas-primary hover:bg-atlas-skySoft/80"
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "live"}
-              onClick={() => handleTabChange("live")}
-              className={`rounded-full py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
-                tab === "live"
-                  ? "bg-atlas-primary text-white shadow-sm"
-                  : "text-atlas-muted hover:text-atlas-text"
-              }`}
-            >
-              Live Satellite
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "local"}
-              onClick={() => handleTabChange("local")}
-              className={`rounded-full py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
-                tab === "local"
-                  ? "bg-atlas-primary text-white shadow-sm"
-                  : "text-atlas-muted hover:text-atlas-text"
-              }`}
-            >
-              Local Dataset
-            </button>
-          </div>
+            <span className="tabular-mono">1</span>
+            <span>Plot Area on Map</span>
+          </button>
 
-          {tab === "live" ? (
-            <div className="space-y-3">
-              <form onSubmit={(e) => void handleSearch(e)} className="space-y-3 text-xs">
-                <div className="flex items-center justify-between rounded-md border border-atlas-border bg-atlas-bg/50 px-2.5 py-1.5">
-                  <span className="text-[11px] text-atlas-muted">
-                    Selected Area:{" "}
-                    <span className="tabular-mono font-medium text-atlas-text">
-                      {minLon}, {minLat} → {maxLon}, {maxLat}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowCoords((v) => !v)}
-                    className="text-[11px] font-medium text-atlas-primary hover:underline"
-                  >
-                    {showCoords ? "Hide Area" : "Edit Area"}
-                  </button>
-                </div>
+          <ArrowRight className="h-3.5 w-3.5 text-atlas-muted" aria-hidden="true" />
 
-                {showCoords && (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <label className="space-y-1">
-                      <span className="text-atlas-muted">Min Lon</span>
-                      <input
-                        type="text"
-                        value={minLon}
-                        onChange={(e) => setMinLon(e.target.value)}
-                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-atlas-muted">Min Lat</span>
-                      <input
-                        type="text"
-                        value={minLat}
-                        onChange={(e) => setMinLat(e.target.value)}
-                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-atlas-muted">Max Lon</span>
-                      <input
-                        type="text"
-                        value={maxLon}
-                        onChange={(e) => setMaxLon(e.target.value)}
-                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-atlas-muted">Max Lat</span>
-                      <input
-                        type="text"
-                        value={maxLat}
-                        onChange={(e) => setMaxLat(e.target.value)}
-                        className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                      />
-                    </label>
-                  </div>
-                )}
+          <button
+            type="button"
+            onClick={() => setStep("search")}
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-semibold transition-all duration-200 ${
+              step === "search"
+                ? "bg-atlas-primary text-white shadow-sm"
+                : "bg-atlas-skySoft text-atlas-primary hover:bg-atlas-skySoft/80"
+            }`}
+          >
+            <span className="tabular-mono">2</span>
+            <span>Find &amp; Open Image</span>
+          </button>
+        </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Satellite</span>
-                    <select
-                      value={searchSensor}
-                      onChange={(e) => {
-                        const next = e.target.value as SearchSensorFilter;
-                        setSearchSensor(next);
-                        setSelectedSensor(next);
-                      }}
-                      className="w-full rounded-full border border-atlas-border bg-atlas-skyTint px-3 py-1.5 text-atlas-text"
-                    >
-                      <option value="all">All Satellites</option>
-                      <option value="sentinel2">Sentinel-2 (10–20 m)</option>
-                      <option value="emit">NASA EMIT (60 m)</option>
-                      <option value="landsat">Landsat 8/9 (30 m)</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Max Clouds %</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={maxCloud}
-                      onChange={(e) => setMaxCloud(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-atlas-skySoft px-3 py-1 font-medium text-atlas-primary">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>
+              {formatSensorName(selectedSensor)} · {SATELLITE_GUIDANCE[selectedSensor]}
+            </span>
+          </span>
+        </div>
+      </section>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">Start Date</span>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-atlas-muted">End Date</span>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="submit"
-                    disabled={searching}
-                    title="Search live Sentinel-2 and NASA EMIT satellite catalogs"
-                    className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
-                  >
-                    {searching ? "Searching…" : "Search Satellites"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleToggleDrawAoi}
-                    aria-pressed={drawAoiMode}
-                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                      drawAoiMode
-                        ? "border-atlas-primary bg-atlas-primary/10 text-atlas-primary"
-                        : "border-atlas-border bg-atlas-surface text-atlas-text hover:border-atlas-primary/50"
-                    }`}
-                  >
-                    {drawAoiMode ? "Stop Drawing" : "Draw Area on Map"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={searching}
-                    onClick={() => void handleRefreshCatalog()}
-                    className="inline-flex items-center justify-center rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
-                  >
-                    Check Updates
-                  </button>
-                </div>
-              </form>
-
-              {searching && (
-                <StatusBanner
-                  tone="accent"
-                  loading
-                  estimatedSeconds={6}
-                  title="Searching satellites"
-                  detail="Checking Sentinel-2, NASA EMIT & Landsat 8/9 for your selected area."
-                />
-              )}
-
-              {searchError && (
-                <StatusBanner title="Search failed" detail={searchError} />
-              )}
-
-              {activeJob && (
-                <StatusBanner
-                  tone="accent"
-                  loading={activeJob.state === "queued" || activeJob.state === "running"}
-                  estimatedSeconds={activeJob.job_type === "fetch" ? 45 : 8}
-                  progress={activeJob.progress_if_known}
-                  title={
-                    activeJob.state === "ready"
-                      ? "Satellite image ready"
-                      : activeJob.state === "error"
-                        ? "Download failed"
-                        : "Downloading satellite image"
-                  }
-                  detail={activeJob.message}
-                />
-              )}
-
-              {providerStatuses.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-                    Satellite Status
-                  </p>
-                  <ul className="space-y-1.5 text-xs">
-                    {providerStatuses.map((ps) => (
-                      <li
-                        key={`${ps.sensor}-${ps.collection_id}`}
-                        className="rounded-md border border-atlas-border bg-atlas-bg/60 p-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-atlas-text">
-                            {formatSensorName(ps.sensor)}
-                          </span>
-                          <span className="tabular-mono text-[11px] text-atlas-primary">
-                            {formatProviderStatusPlain(ps.status)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-atlas-muted">
-                          {ps.message}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {discoveredItems.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-                      Available Images
-                    </p>
-                    <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
-                      {discoveredItems.length}
-                    </span>
-                  </div>
-                  <ul className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
-                    {discoveredItems.map((item) => (
-                      <li
-                        key={item.scene_id}
-                        className="rounded-lg border border-atlas-border bg-atlas-bg/50 p-2.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-atlas-text">
-                              {formatSensorName(item.sensor)} · {item.acquired_at.slice(0, 10)}
-                            </p>
-                            <p className="text-[11px] text-atlas-muted">
-                              Cloud cover:{" "}
-                              {item.cloud_cover_pct !== null
-                                ? `${item.cloud_cover_pct.toFixed(0)}%`
-                                : "—"}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={fetchingItemId !== null}
-                            onClick={() => void handleFetchAndAnalyze(item)}
-                            className="shrink-0 rounded-md border border-atlas-primary px-2.5 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5 disabled:opacity-50"
-                          >
-                            {fetchingItemId === item.source_item_id
-                              ? "Downloading…"
-                              : "Download & Prepare"}
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3 text-xs">
-              <form onSubmit={(e) => void handleLocalImport(e)} className="space-y-2.5">
-                <label className="block space-y-1">
-                  <span className="font-medium text-atlas-text">
-                    Folder or File Path
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="e.g. datasets/local/nagpur_scene/manifest.json"
-                    value={localPath}
-                    onChange={(e) => setLocalPath(e.target.value)}
-                    className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2.5 py-1.5 text-atlas-text"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-atlas-muted">Satellite Type</span>
-                  <select
-                    value={localSensor}
-                    onChange={(e) =>
-                      setLocalSensor(e.target.value as "" | SensorType)
-                    }
-                    className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
-                  >
-                    <option value="">Detect automatically</option>
-                    <option value="sentinel2">Sentinel-2</option>
-                    <option value="emit">NASA EMIT</option>
-                    <option value="landsat">Landsat 8/9</option>
-                  </select>
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={importing}
-                  className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
-                >
-                  {importing ? "Checking files…" : "Add Local Image"}
-                </button>
-              </form>
-
-              <form
-                onSubmit={(e) => void handleUploadImport(e)}
-                className="space-y-2 border-t border-atlas-border pt-3"
-              >
-                <label className="block space-y-1">
-                  <span className="font-medium text-atlas-text">
-                    Upload Image Files
-                  </span>
-                  <input
-                    type="file"
-                    multiple
-                    onChange={(e) =>
-                      setUploadFiles(Array.from(e.target.files ?? []))
-                    }
-                    className="block w-full text-xs text-atlas-muted file:mr-2 file:rounded-md file:border file:border-atlas-border file:bg-atlas-bg file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-atlas-text"
-                  />
-                </label>
-                {uploadFiles.length > 0 && (
-                  <button
-                    type="submit"
-                    disabled={importing}
-                    className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50"
-                  >
-                    Upload &amp; Add
-                  </button>
-                )}
-              </form>
-
-              {importing && (
-                <StatusBanner
-                  tone="accent"
-                  loading
-                  estimatedSeconds={4}
-                  title="Checking local files"
-                  detail="Verifying map alignment and bands."
-                />
-              )}
-              {importError && (
-                <StatusBanner title="Could not add local image" detail={importError} />
-              )}
-              {importMessage && (
-                <StatusBanner
-                  tone="accent"
-                  title={importMessage}
-                  detail={
-                    importWarnings.length > 0
-                      ? importWarnings.join(" | ")
-                      : "Verified and saved locally."
-                  }
-                />
-              )}
-            </div>
-          )}
-
-          {/* Shared Registered Scene Catalog */}
-          <div className="space-y-2 border-t border-atlas-border pt-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <h2 className="font-heading text-sm font-semibold text-atlas-text">
-                  Saved Images
-                </h2>
-                <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
-                  {sortedScenes.length}
+      {step === "area" ? (
+        /* STEP 1: Full-width Interactive Map + Ultra-Easy Coordinate Plotting */
+        <section
+          aria-label="Step 1 plot map area"
+          className="atlas-card atlas-enter space-y-3 p-4"
+        >
+          <form
+            onSubmit={handlePlotPoint}
+            className="atlas-soft-panel flex flex-wrap items-end justify-between gap-3 p-3 text-xs"
+          >
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="w-32 space-y-1">
+                <span className="pl-1 text-[10px] font-medium text-atlas-muted">
+                  Latitude
                 </span>
-              </div>
+                <input
+                  type="text"
+                  aria-label="Center latitude"
+                  value={pinLat}
+                  onChange={(e) => setPinLat(e.target.value)}
+                  placeholder="21.00"
+                  className="tabular-mono block h-9 w-full rounded-full border border-atlas-border bg-white px-3 text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+                />
+              </label>
+
+              <label className="w-32 space-y-1">
+                <span className="pl-1 text-[10px] font-medium text-atlas-muted">
+                  Longitude
+                </span>
+                <input
+                  type="text"
+                  aria-label="Center longitude"
+                  value={pinLon}
+                  onChange={(e) => setPinLon(e.target.value)}
+                  placeholder="78.90"
+                  className="tabular-mono block h-9 w-full rounded-full border border-atlas-border bg-white px-3 text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-atlas-border bg-white px-3.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/60 hover:text-atlas-primary"
+              >
+                <Crosshair className="h-3.5 w-3.5 text-atlas-primary" aria-hidden="true" />
+                <span>Plot Area</span>
+              </button>
+
               <button
                 type="button"
-                onClick={() => void refreshScenes()}
-                className="text-[11px] font-medium text-atlas-primary hover:underline"
+                onClick={handleToggleDrawAoi}
+                className={`h-9 rounded-full border px-3.5 text-xs font-medium transition-colors ${
+                  drawAoiMode
+                    ? "border-atlas-primary bg-atlas-primary text-white"
+                    : "border-atlas-border bg-white text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
+                }`}
               >
-                Refresh
+                {drawAoiMode ? "Stop Drawing" : "Draw Box"}
               </button>
             </div>
 
-            {preparingSceneId && (
-              <StatusBanner
-                tone="accent"
-                loading
-                estimatedSeconds={5}
-                title="Preparing satellite image"
-                detail="Getting map ready for your selected area."
-              />
-            )}
-            {prepareError && (
-              <StatusBanner title="Could not prepare image" detail={prepareError} />
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {hasPlottedArea && parsedBbox && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[11px] font-medium text-atlas-text shadow-sm">
+                  <MapPin className="h-3.5 w-3.5 text-atlas-primary" aria-hidden="true" />
+                  <span className="max-w-[200px] truncate">{areaLabel}</span>
+                </span>
+              )}
 
-            {sortedScenes.length === 0 ? (
-              <p className="text-xs text-atlas-muted">
-                No satellite images yet. Search online or add local files above.
-              </p>
-            ) : (
-              <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-                {sortedScenes.map((scene) => {
-                  const isSelected = scene.scene_id === selectedSceneId;
-                  return (
-                    <li
-                      key={scene.scene_id}
-                      className={`rounded-lg border p-2.5 transition-colors ${
-                        isSelected
-                          ? "border-atlas-primary bg-atlas-primary/5"
-                          : "border-atlas-border bg-atlas-bg/50"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-atlas-text">
-                            {formatSensorName(scene.sensor)} · {scene.acquired_at.slice(0, 10)}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-atlas-muted">
-                            {sceneStatusTag(scene)} · {formatSceneAge(scene.acquired_at)} ·{" "}
-                            {scene.acquisition_mode === "live" ? "Online" : "Local"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => selectScene(scene.scene_id)}
-                          className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                            isSelected
-                              ? "border-atlas-primary bg-atlas-primary text-white"
-                              : "border-atlas-border bg-atlas-surface text-atlas-text hover:border-atlas-primary/50"
-                          }`}
-                        >
-                          {isSelected ? "Selected" : "Select"}
-                        </button>
-                        {(scene.status === "fetched_raw" ||
-                          scene.status === "partial_coverage") && (
-                          <button
-                            type="button"
-                            disabled={preparingSceneId === scene.scene_id}
-                            onClick={() => void handlePrepare(scene.scene_id, false)}
-                            className="rounded-md border border-atlas-border bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
-                          >
-                            {preparingSceneId === scene.scene_id
-                              ? "Preparing…"
-                              : scene.is_prepared
-                                ? "Re-prepare"
-                                : "Prepare"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={preparingSceneId === scene.scene_id}
-                          onClick={() => {
-                            if (
-                              !scene.is_prepared &&
-                              (scene.status === "fetched_raw" ||
-                                scene.status === "partial_coverage")
-                            ) {
-                              void handlePrepare(scene.scene_id, true);
-                              return;
-                            }
-                            selectScene(scene.scene_id);
-                            router.push("/microscope");
-                          }}
-                          className="rounded-md border border-atlas-primary/40 bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5 disabled:opacity-60"
-                        >
-                          {scene.is_prepared
-                            ? "Inspect in Microscope"
-                            : scene.status === "fetched_raw" ||
-                                scene.status === "partial_coverage"
-                              ? "Prepare & Inspect"
-                              : "Open Image"}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
-
-        {/* Right dominant map comparison & layer preview */}
-        <section
-          aria-label="Scene footprint and raster layer explorer"
-          className="atlas-card flex flex-col gap-3 p-4 xl:col-span-8"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
-            <div>
-              <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Map Preview
-              </h2>
-              <p className="text-xs text-atlas-muted">
-                {selectedScene
-                  ? `${formatSensorName(selectedScene.sensor)} · ${selectedScene.acquired_at.slice(0, 10)}`
-                  : "Pick a satellite image on the left to view it here."}
-              </p>
+              <button
+                type="button"
+                onClick={() => setStep("search")}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-atlas-primary px-5 text-xs font-semibold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-atlas-primary/90"
+              >
+                <span>Next: Find Image</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
+          </form>
 
-            <div
-              role="group"
-              aria-label="Explorer raster layer"
-              className="inline-flex rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
-            >
-              {TILE_LAYERS.map((layer) => {
-                const active = activeLayer === layer.id;
-                return (
-                  <button
-                    key={layer.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setActiveLayer(layer.id)}
-                    className={`rounded-full px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
-                      active
-                        ? "bg-atlas-primary text-white shadow-sm"
-                        : "text-atlas-muted hover:text-atlas-text"
-                    }`}
-                  >
-                    {layer.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {tileMetadataError && selectedSceneId && (
-            <StatusBanner
-              title="Image not ready"
-              detail={tileMetadataError}
-              action={<SceneRecoveryActions />}
-            />
+          {pinError && (
+            <p className="px-2 text-xs text-atlas-muted">{pinError}</p>
           )}
 
           <MapCompareView
             sceneId={selectedSceneId}
             tileMetadata={tileMetadata}
             compareLayer={activeLayer}
-            loadingOverlay={loadingTileMetadata || Boolean(preparingSceneId)}
+            loadingOverlay={loadingTileMetadata}
             footprintGeojson={selectedScene?.footprint_geojson ?? null}
             aoiBbox={parsedBbox}
             selectedPixel={selectedPixel}
-            onPixelClick={(lon, lat) => setSelectedPixel({ lon, lat })}
+            onPixelClick={handleMapClickPlot}
             drawAoiMode={drawAoiMode}
             onToggleDrawAoi={handleToggleDrawAoi}
             onAoiDrawn={(bbox) => {
-              setMinLon(bbox[0].toString());
-              setMinLat(bbox[1].toString());
-              setMaxLon(bbox[2].toString());
-              setMaxLat(bbox[3].toString());
               setDrawAoiMode(false);
-              setTab("live");
-              setMode("live");
-              void runSearch(bbox);
+              applyBbox(bbox, "Custom Drawn Box");
             }}
             onLocationSelect={(loc) => {
-              setCustomRegion({
-                id: "custom-location-aoi",
-                label: loc.label,
-                stateName: loc.stateName,
-                bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
-                bbox: loc.bbox,
-              });
-              setMinLon(loc.bbox[0].toString());
-              setMinLat(loc.bbox[1].toString());
-              setMaxLon(loc.bbox[2].toString());
-              setMaxLat(loc.bbox[3].toString());
-              setTab("live");
-              setMode("live");
-              void runSearch(loc.bbox);
+              applyBbox(loc.bbox, loc.label);
             }}
           />
 
-          <MapLegend layer={activeLayer} metadata={tileMetadata} />
+          <p className="px-1 text-center text-xs text-atlas-muted">
+            Click anywhere on the map to drop an area box automatically, search a village/city above, or click <strong>Draw Box</strong> to pick exact corners.
+          </p>
         </section>
-      </div>
+      ) : (
+        /* STEP 2: Clean, Straightforward Online Search + Fast Parallel Download */
+        <div className="atlas-enter grid grid-cols-1 gap-4 xl:grid-cols-12">
+          {/* Left: Search Form & Online Images (Saved list removed for clarity) */}
+          <section
+            aria-label="Search parameters and satellite images"
+            className="atlas-card space-y-4 p-5 xl:col-span-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-base font-semibold text-atlas-text">
+                  Find {formatSensorName(selectedSensor)} Image
+                </h2>
+                <p className="tabular-mono text-[11px] text-atlas-muted">
+                  {parsedBbox
+                    ? `${minLon}, ${minLat} → ${maxLon}, ${maxLat}`
+                    : "No area plotted"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep("area")}
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-atlas-border bg-atlas-skyTint px-3 text-xs font-medium text-atlas-primary transition-colors hover:bg-atlas-skySoft"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Change Area</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSearch(e)}
+              className="atlas-soft-panel space-y-3 p-3.5 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1">
+                  <span className="pl-1 text-[11px] font-medium text-atlas-muted">
+                    From Date
+                  </span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="tabular-mono w-full rounded-full border border-atlas-border bg-white px-3 py-1.5 text-atlas-text"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="pl-1 text-[11px] font-medium text-atlas-muted">
+                    To Date
+                  </span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="tabular-mono w-full rounded-full border border-atlas-border bg-white px-3 py-1.5 text-atlas-text"
+                  />
+                </label>
+              </div>
+
+              {(() => {
+                const cloudNum = Math.max(
+                  0,
+                  Math.min(100, Number(maxCloud) || 0),
+                );
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-atlas-muted">
+                        <Cloud className="h-3.5 w-3.5 text-atlas-primary" aria-hidden="true" />
+                        <span>Cloud Intensity</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[11px]">
+                        <span className="font-medium text-atlas-text">
+                          {cloudIntensityLabel(cloudNum)}
+                        </span>
+                        <span className="tabular-mono rounded-full bg-white px-2 py-0.5 font-semibold text-atlas-primary shadow-sm">
+                          ≤ {cloudNum}%
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="relative flex items-center px-1">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        aria-label="Maximum cloud intensity percentage"
+                        value={cloudNum}
+                        onChange={(e) => setMaxCloud(e.target.value)}
+                        className="cloud-intensity-slider w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary/50"
+                        style={{
+                          background: `linear-gradient(to right, #2457D6 0%, #38BDF8 ${cloudNum}%, #DCE3EB ${cloudNum}%, #DCE3EB 100%)`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between px-1 text-[10px] text-atlas-muted">
+                      <span>0% Clear</span>
+                      <span>50% Mixed</span>
+                      <span>100% All</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={searching}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-atlas-primary px-5 text-xs font-semibold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-atlas-primary/90 disabled:opacity-60"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{searching ? "Searching…" : "Search Online"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={searching}
+                  onClick={() => void handleRefreshCatalog()}
+                  className="inline-flex h-9 items-center rounded-full border border-atlas-border bg-white px-3.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
+                >
+                  Check Updates
+                </button>
+              </div>
+            </form>
+
+            {searching && (
+              <StatusBanner
+                tone="accent"
+                loading
+                estimatedSeconds={5}
+                title={`Searching ${formatSensorName(selectedSensor)}`}
+                detail="Finding the clearest satellite passes over your area."
+              />
+            )}
+            {searchError && (
+              <StatusBanner title="Search failed" detail={searchError} />
+            )}
+            {activeJob && (
+              <StatusBanner
+                tone="accent"
+                loading={activeJob.state === "queued" || activeJob.state === "running"}
+                estimatedSeconds={activeJob.job_type === "fetch" ? 18 : 6}
+                progress={activeJob.progress_if_known}
+                title={
+                  activeJob.state === "ready"
+                    ? "Satellite image ready"
+                    : activeJob.state === "error"
+                      ? "Download failed"
+                      : "Fast parallel download in progress"
+                }
+                detail={activeJob.message}
+              />
+            )}
+
+            {providerStatuses.length > 0 && discoveredItems.length === 0 && (
+              <ul className="space-y-1.5 text-xs">
+                {providerStatuses.map((ps) => (
+                  <li
+                    key={`${ps.sensor}-${ps.collection_id}`}
+                    className="atlas-soft-panel px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-atlas-text">
+                        {formatSensorName(ps.sensor)}
+                      </span>
+                      <span className="tabular-mono rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-atlas-primary">
+                        {formatProviderStatusPlain(ps.status)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-atlas-muted">
+                      {ps.message}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* Available Online Images */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="font-heading text-sm font-semibold text-atlas-text">
+                    Available Satellite Passes
+                  </h3>
+                  <span className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[10px] font-medium text-atlas-primary">
+                    {discoveredItems.length}
+                  </span>
+                </div>
+                <span className="text-[10px] text-atlas-muted">
+                  Auto cloud-masked
+                </span>
+              </div>
+
+              {discoveredItems.length === 0 ? (
+                <div className="atlas-soft-panel p-4 text-center text-xs text-atlas-muted">
+                  Click <strong>Search Online</strong> to find clear satellite passes for this area, then click <strong>Download &amp; Open</strong>.
+                </div>
+              ) : (
+                <ul className="max-h-[420px] space-y-2 overflow-y-auto pr-1 text-xs">
+                  {discoveredItems.map((item) => {
+                    const badge = cloudBadge(item.cloud_cover_pct);
+                    const isDownloading = fetchingItemId === item.source_item_id;
+                    return (
+                      <li
+                        key={item.scene_id}
+                        className="atlas-soft-panel flex flex-col gap-2.5 p-3 transition-all duration-200 hover:-translate-y-0.5 hover:bg-atlas-skySoft/60"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="tabular-mono font-semibold text-atlas-text">
+                              {item.acquired_at.slice(0, 10)}
+                            </p>
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${badge.tone}`}
+                            >
+                              <Cloud className="h-2.5 w-2.5" aria-hidden="true" />
+                              {badge.text}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={fetchingItemId !== null}
+                              onClick={() => void handleFetchAndOpen(item, false)}
+                              className="rounded-full border border-atlas-border bg-white px-2.5 py-1.5 text-[11px] font-medium text-atlas-text transition-colors hover:border-atlas-primary/60 hover:text-atlas-primary disabled:opacity-50"
+                            >
+                              Preview
+                            </button>
+                            <button
+                              type="button"
+                              disabled={fetchingItemId !== null}
+                              onClick={() => void handleFetchAndOpen(item, true)}
+                              className="inline-flex items-center gap-1 rounded-full bg-atlas-primary px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-atlas-primary/90 disabled:opacity-50"
+                            >
+                              <Download className="h-3 w-3" aria-hidden="true" />
+                              <span>
+                                {isDownloading ? "Downloading…" : "Download & Open"}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          {/* Right: Map Preview & Layer Comparison */}
+          <section
+            aria-label="Scene footprint and raster layer explorer"
+            className="atlas-card flex flex-col gap-3 p-4 xl:col-span-7"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border/60 pb-3">
+              <div>
+                <h2 className="font-heading text-base font-semibold text-atlas-text">
+                  Map Preview
+                </h2>
+                <p className="text-xs text-atlas-muted">
+                  {selectedScene
+                    ? `${formatSensorName(selectedScene.sensor)} · ${selectedScene.acquired_at.slice(0, 10)}`
+                    : "Download a pass on the left to preview crop health & cloud mask."}
+                </p>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Explorer raster layer"
+                className="inline-flex rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
+              >
+                {TILE_LAYERS.map((layer) => {
+                  const active = activeLayer === layer.id;
+                  return (
+                    <button
+                      key={layer.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActiveLayer(layer.id)}
+                      className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                        active
+                          ? "bg-atlas-primary text-white shadow-sm"
+                          : "text-atlas-muted hover:text-atlas-text"
+                      }`}
+                    >
+                      {layer.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {tileMetadataError && selectedSceneId && (
+              <StatusBanner
+                title="Image not ready"
+                detail={tileMetadataError}
+                action={<SceneRecoveryActions />}
+              />
+            )}
+
+            <MapCompareView
+              sceneId={selectedSceneId}
+              tileMetadata={tileMetadata}
+              compareLayer={activeLayer}
+              loadingOverlay={loadingTileMetadata}
+              footprintGeojson={selectedScene?.footprint_geojson ?? null}
+              aoiBbox={parsedBbox}
+              selectedPixel={selectedPixel}
+              onPixelClick={handleMapClickPlot}
+              drawAoiMode={drawAoiMode}
+              onToggleDrawAoi={handleToggleDrawAoi}
+              onAoiDrawn={(bbox) => {
+                setDrawAoiMode(false);
+                applyBbox(bbox, "Custom Drawn Box");
+              }}
+              onLocationSelect={(loc) => {
+                applyBbox(loc.bbox, loc.label);
+              }}
+            />
+
+            <MapLegend layer={activeLayer} metadata={tileMetadata} />
+          </section>
+        </div>
+      )}
     </div>
   );
 }

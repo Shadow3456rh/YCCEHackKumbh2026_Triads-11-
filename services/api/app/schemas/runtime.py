@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.scenes import AOIInput, SensorType
 
-TileLayerType = Literal["rgb", "stress", "quality", "ndvi"]
+TileLayerType = Literal["rgb", "stress", "quality", "ndvi", "cloud_mask"]
 
 
 class PixelSample(BaseModel):

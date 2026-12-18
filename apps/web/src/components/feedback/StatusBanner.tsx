@@ -69,6 +69,28 @@ export function StatusBanner({
           )}
         </div>
         {detail && <p className="break-words text-atlas-muted">{detail}</p>}
+        {loading && (
+          <div className="pt-1">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-atlas-border/60">
+              <div
+                className="h-full rounded-full bg-atlas-primary transition-all duration-300 ease-out"
+                style={{
+                  width: `${Math.max(
+                    6,
+                    Math.min(
+                      96,
+                      Math.round(
+                        (progress !== null && Number.isFinite(progress)
+                          ? progress
+                          : Math.min(0.92, estimate.elapsedSec / Math.max(1, estimatedSeconds))) * 100,
+                      ),
+                    ),
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
         {action && <div className="flex flex-wrap gap-2 pt-1">{action}</div>}
       </div>
     </div>

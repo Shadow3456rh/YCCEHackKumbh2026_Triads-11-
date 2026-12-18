@@ -3,6 +3,8 @@ import type {
   AnalysisSummaryRequest,
   AnalysisSummaryResponse,
   PixelResponse,
+  SceneIntelligenceRequest,
+  SceneIntelligenceResponse,
   SceneTileMetadataResponse,
   TileLayerType,
 } from "./types";
@@ -62,6 +64,18 @@ export function postAnalysisSummary(
   signal?: AbortSignal,
 ): Promise<AnalysisSummaryResponse> {
   return apiFetch<AnalysisSummaryResponse>("/api/v1/analysis/summary", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export function postAnalysisIntelligence(
+  payload: SceneIntelligenceRequest,
+  signal?: AbortSignal,
+): Promise<SceneIntelligenceResponse> {
+  return apiFetch<SceneIntelligenceResponse>("/api/v1/analysis/intelligence", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

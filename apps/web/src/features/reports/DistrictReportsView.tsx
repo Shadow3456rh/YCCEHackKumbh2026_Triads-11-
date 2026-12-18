@@ -4,8 +4,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
+import { IntelligenceCard } from "@/components/feedback/IntelligenceCard";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
+import { postAnalysisIntelligence } from "@/lib/api/runtime";
+import type { SceneIntelligenceResponse } from "@/lib/api/types";
 import {
   exportDistrictReport,
   generateDistrictReport,
@@ -16,7 +19,6 @@ import {
 import {
   formatIndicatorPlain,
   formatMetric,
-  formatRegionDisplay,
   formatSceneOptionLabel,
   formatSensorName,
   SEVERITY_COLORS,
@@ -30,6 +32,7 @@ export function DistrictReportsView() {
   const router = useRouter();
   const {
     selectedRegion,
+    selectedSensor,
     scenes,
     selectedSceneId,
     selectScene,
@@ -44,6 +47,9 @@ export function DistrictReportsView() {
   const [report, setReport] = useState<DistrictReportResponse | null>(null);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  const [intelligence, setIntelligence] =
+    useState<SceneIntelligenceResponse | null>(null);
+  const [loadingIntelligence, setLoadingIntelligence] = useState<boolean>(false);
 
   const [exportingFormat, setExportingFormat] =
     useState<ReportExportFormat | null>(null);
@@ -112,6 +118,28 @@ export function DistrictReportsView() {
         }
       });
 
+    setLoadingIntelligence(true);
+    void postAnalysisIntelligence(
+      {
+        scene_id: requestPayload.scene_id,
+        aoi: requestPayload.aoi,
+        max_clusters: 5,
+      },
+      controller.signal,
+    )
+      .then((intelRes) => {
+        if (!controller.signal.aborted) {
+          setIntelligence(intelRes);
+          setLoadingIntelligence(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setIntelligence(null);
+          setLoadingIntelligence(false);
+        }
+      });
+
     return () => controller.abort();
   }, [requestPayload]);
 
@@ -145,7 +173,9 @@ export function DistrictReportsView() {
     }
   };
 
-  const sortedScenes = sortScenesForUi(scenes);
+  const sortedScenes = sortScenesForUi(scenes).filter(
+    (s) => s.sensor === selectedSensor,
+  );
 
   const ab = report?.area_breakdown ?? null;
   const exclusionEntries = report
@@ -182,7 +212,7 @@ export function DistrictReportsView() {
     : [];
 
   return (
-    <div className="space-y-4">
+    <div key={selectedSensor} className="atlas-enter space-y-4">
       {/* Scope & Export Controls */}
       <section
         aria-label="Reporting scope and deterministic exports"
@@ -191,9 +221,7 @@ export function DistrictReportsView() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 text-xs">
             <h2 className="font-heading text-base font-semibold text-atlas-text">
-              {selectedRegion
-                ? formatRegionDisplay(selectedRegion)
-                : "Crop Health Report"}
+              Crop Health Report · {formatSensorName(selectedSensor)}
             </h2>
             <p className="text-atlas-muted">
               Crop area totals, health breakdown, and top spots to check.
@@ -647,6 +675,20 @@ export function DistrictReportsView() {
               </ul>
             </div>
           </section>
+
+          {(loadingIntelligence || intelligence) && (
+            <IntelligenceCard
+              data={intelligence}
+              loading={loadingIntelligence}
+              onInspectCluster={(cluster) => {
+                setSelectedPixel({
+                  lon: cluster.centroid_lon,
+                  lat: cluster.centroid_lat,
+                });
+                router.push("/microscope");
+              }}
+            />
+          )}
         </>
       ) : (
         !loadingReport && (

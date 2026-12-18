@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,9 +20,11 @@ from rasterio.windows import Window, from_bounds
 
 from app.config import Settings
 from app.providers.base import (
+    FAST_GDAL_COG_ENV,
     AcquisitionProvider,
     ExpiredTokenError,
     MissingRequiredBandsError,
+    ProgressCallback,
     ProviderError,
     ProviderUnavailableError,
     aoi_hash,
@@ -326,12 +330,7 @@ class LandsatProvider(AcquisitionProvider):
         aoi_bbox: tuple[float, float, float, float],
         dest_path: Path,
     ) -> str:
-        env_opts = {
-            "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
-            "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff",
-            "GDAL_HTTP_MULTIRANGE": "YES",
-            "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
-        }
+        env_opts = dict(FAST_GDAL_COG_ENV)
         try:
             with rasterio.Env(**env_opts):
                 with rasterio.open(signed_href) as src:
@@ -403,6 +402,7 @@ class LandsatProvider(AcquisitionProvider):
         aoi: AOIInput,
         output_dir: Path,
         bands: list[str] | None = None,
+        progress_cb: ProgressCallback | None = None,
     ) -> SceneRecord:
         item = self._fetch_stac_item(source_item_id)
         record = _item_to_scene_record(
@@ -416,43 +416,84 @@ class LandsatProvider(AcquisitionProvider):
         scene_dir.mkdir(parents=True, exist_ok=True)
         aoi_bbox = aoi.to_bbox()
 
+        sign_lock = threading.Lock()
         signed_state: dict[str, pystac.Item] = {"item": self._sign_fn(item)}
 
+        def _get_signed_href(band_id: str) -> str:
+            with sign_lock:
+                current_map = _resolve_asset_band_map(signed_state["item"])
+                return current_map[band_id][1].href
+
         def _refresh_signature() -> None:
-            signed_state["item"] = self._sign_fn(item)
+            with sign_lock:
+                signed_state["item"] = self._sign_fn(item)
 
-        band_map_signed = _resolve_asset_band_map(signed_state["item"])
-        updated_assets: list[AssetReference] = []
-        artifact_ids: list[str] = []
-        detected_crs = record.crs
+        target_assets = [a for a in record.assets if a.band_id in selected_bands]
+        total_bands = len(target_assets)
+        completed_count = 0
+        progress_lock = threading.Lock()
+        detected_crs: str | None = record.crs
+        cached_targets: list[AssetReference] = []
+        download_targets: list[AssetReference] = []
 
-        for asset_ref in record.assets:
-            if asset_ref.band_id not in selected_bands:
-                updated_assets.append(asset_ref)
-                continue
-
+        for asset_ref in target_assets:
             dest_file = scene_dir / f"{asset_ref.band_id}.tif"
             if dest_file.exists() and dest_file.stat().st_size > 0:
-                if detected_crs is None:
-                    with rasterio.open(dest_file) as existing:
-                        detected_crs = str(existing.crs) if existing.crs else None
+                cached_targets.append(asset_ref)
             else:
-                def _download_one(
-                    band_id: str = asset_ref.band_id,
-                    target: Path = dest_file,
-                ) -> str:
-                    current_map = _resolve_asset_band_map(signed_state["item"])
-                    _, signed_asset = current_map[band_id]
-                    return self._crop_band_cog(signed_asset.href, aoi_bbox, target)
+                download_targets.append(asset_ref)
+
+        for asset_ref in cached_targets:
+            dest_file = scene_dir / f"{asset_ref.band_id}.tif"
+            if detected_crs is None:
+                with rasterio.open(dest_file) as existing:
+                    detected_crs = str(existing.crs) if existing.crs else None
+            completed_count += 1
+            if progress_cb is not None:
+                progress_cb(completed_count, total_bands, f"{asset_ref.band_id} (cached)")
+
+        if download_targets:
+            max_workers = min(6, len(download_targets))
+
+            def _worker(asset_ref: AssetReference) -> tuple[str, str]:
+                dest_file = scene_dir / f"{asset_ref.band_id}.tif"
+
+                def _download_one() -> str:
+                    href = _get_signed_href(asset_ref.band_id)
+                    return self._crop_band_cog(href, aoi_bbox, dest_file)
 
                 band_crs = retry_with_backoff(
                     _download_one,
                     max_attempts=3,
+                    base_delay_s=0.35,
                     on_expired_token=_refresh_signature,
                 )
-                if detected_crs is None:
-                    detected_crs = band_crs
+                return asset_ref.band_id, band_crs
 
+            with ThreadPoolExecutor(
+                max_workers=max_workers,
+                thread_name_prefix="l89-band",
+            ) as pool:
+                futures = {pool.submit(_worker, a): a for a in download_targets}
+                for fut in as_completed(futures):
+                    band_id, band_crs = fut.result()
+                    if detected_crs is None:
+                        detected_crs = band_crs
+                    with progress_lock:
+                        completed_count += 1
+                        done_now = completed_count
+                    if progress_cb is not None:
+                        progress_cb(done_now, total_bands, band_id)
+
+        band_map_signed = _resolve_asset_band_map(signed_state["item"])
+        updated_assets: list[AssetReference] = []
+        artifact_ids: list[str] = []
+        selected_set = set(selected_bands)
+        for asset_ref in record.assets:
+            if asset_ref.band_id not in selected_set:
+                updated_assets.append(asset_ref)
+                continue
+            dest_file = scene_dir / f"{asset_ref.band_id}.tif"
             artifact_id = f"{source_item_id}/{digest}/{asset_ref.band_id}.tif"
             artifact_ids.append(artifact_id)
             updated_assets.append(

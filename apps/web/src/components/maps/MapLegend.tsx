@@ -12,6 +12,7 @@ const FRIENDLY_LAYER_TITLES: Record<TileLayerType, string> = {
   rgb: "Real Satellite Photo",
   ndvi: "Crop Greenness Guide",
   quality: "Clouds, Water & Bare Soil",
+  cloud_mask: "Cloud & Shadow Mask",
 };
 
 export const MapLegend = memo(function MapLegend({

@@ -93,6 +93,42 @@
   animation: atlas-panel-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
 }
 
+.cloud-intensity-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+}
+
+.cloud-intensity-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #2457d6;
+  box-shadow: 0 2px 6px rgba(20, 32, 51, 0.18);
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.cloud-intensity-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 3px 10px rgba(36, 87, 214, 0.3);
+}
+
+.cloud-intensity-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #2457d6;
+  box-shadow: 0 2px 6px rgba(20, 32, 51, 0.18);
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

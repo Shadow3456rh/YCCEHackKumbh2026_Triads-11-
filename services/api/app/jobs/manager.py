@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -152,30 +153,56 @@ class JobManager:
         return job
 
     def _execute_fetch(self, job_id: str, request: FetchRequest) -> JobStatus:
+        started_t = time.monotonic()
         self._registry.update_job(
             job_id,
             state="running",
-            progress_if_known=0.2,
-            message=f"Fetching bounded AOI data for {request.source_item_id}.",
+            progress_if_known=0.08,
+            message="Starting fast parallel satellite download…",
         )
         provider = self._providers[request.sensor]
         raw_root: Path = self._settings.data_dir / "raw"
-        try:
-            record = provider.fetch_aoi(
-                request.source_item_id,
-                request.aoi,
-                raw_root,
-                bands=request.bands,
+
+        def _on_progress(done: int, total: int, band_label: str) -> None:
+            if total <= 0:
+                return
+            frac = min(0.95, 0.08 + 0.87 * (done / total))
+            elapsed = max(0.1, time.monotonic() - started_t)
+            eta_s = max(0, int(round((elapsed / max(1, done)) * max(0, total - done))))
+            eta_text = f" · ~{eta_s}s left" if done < total and eta_s > 0 else ""
+            self._registry.update_job(
+                job_id,
+                state="running",
+                progress_if_known=round(frac, 3),
+                message=f"Downloaded {done}/{total} layers ({band_label}){eta_text}",
             )
+
+        try:
+            try:
+                record = provider.fetch_aoi(
+                    request.source_item_id,
+                    request.aoi,
+                    raw_root,
+                    bands=request.bands,
+                    progress_cb=_on_progress,
+                )
+            except TypeError:
+                # Backward compatibility with custom test doubles without progress_cb.
+                record = provider.fetch_aoi(
+                    request.source_item_id,
+                    request.aoi,
+                    raw_root,
+                    bands=request.bands,
+                )
             stored, _ = self._registry.upsert_scene(record)
+            elapsed_total = time.monotonic() - started_t
             return self._registry.update_job(
                 job_id,
                 state="ready",
                 progress_if_known=1.0,
                 message=(
-                    f"Fetched {len(stored.local_artifact_ids)} artifact(s) for "
-                    f"{stored.source_item_id} "
-                    f"(AOI coverage: {stored.aoi_coverage_pct or 0.0:.1f}%)."
+                    f"Downloaded {len(stored.local_artifact_ids)} layers in "
+                    f"{elapsed_total:.1f}s ({stored.aoi_coverage_pct or 0.0:.0f}% area covered)."
                 ),
                 scene_id=stored.scene_id,
                 discovered_count=1,

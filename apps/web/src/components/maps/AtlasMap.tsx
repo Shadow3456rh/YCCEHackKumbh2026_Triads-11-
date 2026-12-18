@@ -60,6 +60,7 @@ interface AtlasMapProps {
   heightClass?: string;
   interactive?: boolean;
   compact?: boolean;
+  hideFooter?: boolean;
   loadingOverlay?: boolean;
   ariaLabel?: string;
 }
@@ -330,6 +331,7 @@ export const AtlasMap = memo(function AtlasMap({
   heightClass = "h-[480px] sm:h-[560px]",
   interactive = true,
   compact = false,
+  hideFooter = false,
   loadingOverlay = false,
   ariaLabel = "Geospatial satellite map",
 }: AtlasMapProps) {
@@ -348,6 +350,7 @@ export const AtlasMap = memo(function AtlasMap({
 
   const [basemap, setBasemap] = useState<BasemapStyleId>("satellite");
   const [overlayOpacity, setOverlayOpacity] = useState<number>(0.88);
+  const [showCloudMask, setShowCloudMask] = useState<boolean>(true);
   const [is3D, setIs3D] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -833,6 +836,64 @@ export const AtlasMap = memo(function AtlasMap({
       );
     }
   }, [mapReady, overlayOpacity]);
+
+  // Toggleable transparent Cloud & Shadow Mask overlay stacked over the active map layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || typeof map.getSource !== "function") return;
+
+    const cmSourceId = "spectraearth-cloud-mask-source";
+    const cmLayerId = "spectraearth-cloud-mask-layer";
+    if (map.getLayer(cmLayerId)) {
+      map.removeLayer(cmLayerId);
+    }
+    if (map.getSource(cmSourceId)) {
+      map.removeSource(cmSourceId);
+    }
+
+    const shouldRender =
+      showCloudMask &&
+      layer !== "cloud_mask" &&
+      layer !== "quality" &&
+      Boolean(sceneId && tileMetadata && tileMetadata.scene_id === sceneId);
+
+    if (!shouldRender || !sceneId || !tileMetadata) return;
+
+    const origin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "http://127.0.0.1:3000";
+    const template = `${origin}${API_BASE}/api/v1/tiles/${encodeURIComponent(sceneId)}/cloud_mask/{z}/{x}/{y}.png`;
+
+    map.addSource(cmSourceId, {
+      type: "raster",
+      tiles: [template],
+      tileSize: tileMetadata.tile_size,
+      minzoom: tileMetadata.min_zoom,
+      maxzoom: tileMetadata.max_zoom,
+      bounds: tileMetadata.bbox_wgs84,
+    });
+
+    const beforeLayer = map.getLayer("atlas-aoi-fill-layer")
+      ? "atlas-aoi-fill-layer"
+      : map.getLayer("atlas-aoi-layer")
+        ? "atlas-aoi-layer"
+        : undefined;
+
+    map.addLayer(
+      {
+        id: cmLayerId,
+        type: "raster",
+        source: cmSourceId,
+        paint: {
+          "raster-opacity": 0.72,
+          "raster-resampling": "nearest",
+          "raster-fade-duration": 220,
+        },
+      },
+      beforeLayer,
+    );
+  }, [mapReady, showCloudMask, layer, sceneId, tileMetadata]);
 
   // Update GeoJSON overlays (AOI, footprint, draw preview, user location, selected pixel + pulse rings)
   useEffect(() => {
@@ -1607,6 +1668,7 @@ export const AtlasMap = memo(function AtlasMap({
       </div>
 
       {/* Bottom Map Dock OUTSIDE map canvas */}
+      {!hideFooter && (
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-atlas-border bg-atlas-skyTint/90 px-3 py-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2.5">
           <div
@@ -1639,23 +1701,38 @@ export const AtlasMap = memo(function AtlasMap({
           </div>
 
           {sceneId && tileMetadata && (
-            <label className="flex items-center gap-1.5 text-atlas-muted">
-              <span>Overlay</span>
-              <input
-                type="range"
-                min={20}
-                max={100}
-                value={Math.round(overlayOpacity * 100)}
-                aria-label="Scientific layer opacity"
-                onChange={(e) =>
-                  setOverlayOpacity(Number(e.target.value) / 100)
-                }
-                className="h-1.5 w-20 accent-atlas-primary"
-              />
-              <span className="tabular-mono text-atlas-text">
-                {Math.round(overlayOpacity * 100)}%
-              </span>
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={showCloudMask}
+                onClick={() => setShowCloudMask((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  showCloudMask
+                    ? "border-atlas-primary/50 bg-atlas-skySoft text-atlas-primary"
+                    : "border-atlas-border bg-white text-atlas-muted hover:text-atlas-text"
+                }`}
+                title="Show or hide masked clouds, shadows, and bare soil"
+              >
+                <span>{showCloudMask ? "Cloud Mask: On" : "Cloud Mask: Off"}</span>
+              </button>
+              <label className="flex items-center gap-1.5 text-atlas-muted">
+                <span>Overlay</span>
+                <input
+                  type="range"
+                  min={20}
+                  max={100}
+                  value={Math.round(overlayOpacity * 100)}
+                  aria-label="Scientific layer opacity"
+                  onChange={(e) =>
+                    setOverlayOpacity(Number(e.target.value) / 100)
+                  }
+                  className="h-1.5 w-20 accent-atlas-primary"
+                />
+                <span className="tabular-mono text-atlas-text">
+                  {Math.round(overlayOpacity * 100)}%
+                </span>
+              </label>
+            </div>
           )}
         </div>
 
@@ -1686,6 +1763,7 @@ export const AtlasMap = memo(function AtlasMap({
           </span>
         </div>
       </div>
+      )}
     </div>
   );
 });

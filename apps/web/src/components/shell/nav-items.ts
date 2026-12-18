@@ -16,7 +16,7 @@ export const ATLAS_NAV_ITEMS: readonly NavItem[] = [
     id: "explorer",
     label: "Data Explorer",
     href: "/explorer",
-    subtitle: "Find or add satellite images",
+    subtitle: "Plot area and search satellite images",
   },
   {
     id: "microscope",

@@ -1,41 +1,55 @@
 "use client";
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { IntelligenceCard } from "@/components/feedback/IntelligenceCard";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
+import { postAnalysisIntelligence } from "@/lib/api/runtime";
+import type { SceneIntelligenceResponse } from "@/lib/api/types";
 import {
-  formatRegionDisplay,
   formatSceneAge,
   formatSceneOptionLabel,
   formatSensorName,
-  SATELLITE_SELECTOR_OPTIONS,
   sceneStatusTag,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
-import type { SearchSensorFilter } from "@/lib/api/types";
 import { formatCoordinates, type SelectedLocationInfo } from "@/lib/geo/location";
-import {
-  REGION_CONTEXT_OPTIONS,
-  useAtlas,
-} from "@/lib/state/atlas-context";
+import { useAtlas } from "@/lib/state/atlas-context";
+
+const SATELLITE_PROFILES = {
+  sentinel2: {
+    title: "Sentinel-2 L2A",
+    focus: "Best for weekly farm checks & early leaf stress",
+    specs: "10–20 m detail · 12 bands + Red-Edge",
+    activeMetrics: "Greenness · Leaf Health · Moisture · Spectral Match",
+  },
+  emit: {
+    title: "NASA EMIT L2A",
+    focus: "Best for deep spectral diagnosis & fine stress patterns",
+    specs: "60 m pixels · 285 continuous light bands",
+    activeMetrics: "Full Spectrum · Leaf Health · Moisture · Red-Edge Slope",
+  },
+  landsat: {
+    title: "Landsat 8/9 L2",
+    focus: "Best for filling cloudy gaps & multi-year history",
+    specs: "30 m detail · Thermal band included · No Red-Edge",
+    activeMetrics: "Greenness · Moisture · Spectral Match (weights adjusted)",
+  },
+} as const;
 
 export function OverviewDashboard() {
   const router = useRouter();
   const {
-    regionId,
-    setRegionId,
-    customRegion,
     selectedRegion,
     setCustomRegion,
     selectedSensor,
-    setSelectedSensor,
     scenes,
     loadingScenes,
     scenesError,
@@ -99,22 +113,49 @@ export function OverviewDashboard() {
 
   const sortedScenes = useMemo(() => sortScenesForUi(scenes), [scenes]);
   const filteredScenes = useMemo(
-    () =>
-      selectedSensor === "all"
-        ? sortedScenes
-        : sortedScenes.filter((scene) => scene.sensor === selectedSensor),
+    () => sortedScenes.filter((scene) => scene.sensor === selectedSensor),
     [sortedScenes, selectedSensor],
   );
   const latestReadyScene = useMemo(
-    () =>
-      filteredScenes.find((scene) => scene.is_prepared) ??
-      sortedScenes.find((scene) => scene.is_prepared) ??
-      null,
-    [filteredScenes, sortedScenes],
+    () => filteredScenes.find((scene) => scene.is_prepared) ?? null,
+    [filteredScenes],
   );
-  const activeSatelliteMeta =
-    SATELLITE_SELECTOR_OPTIONS.find((opt) => opt.id === selectedSensor) ??
-    SATELLITE_SELECTOR_OPTIONS[0];
+  const profile = SATELLITE_PROFILES[selectedSensor];
+
+  const [intelligence, setIntelligence] =
+    useState<SceneIntelligenceResponse | null>(null);
+  const [loadingIntelligence, setLoadingIntelligence] = useState(false);
+
+  useEffect(() => {
+    if (!selectedSceneId || !selectedScene?.is_prepared) {
+      setIntelligence(null);
+      setLoadingIntelligence(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingIntelligence(true);
+    void postAnalysisIntelligence(
+      {
+        scene_id: selectedSceneId,
+        aoi: selectedRegion ? { bbox: selectedRegion.bbox } : null,
+        max_clusters: 5,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setIntelligence(res);
+          setLoadingIntelligence(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setIntelligence(null);
+          setLoadingIntelligence(false);
+        }
+      });
+    return () => controller.abort();
+  }, [selectedSceneId, selectedScene?.is_prepared, selectedRegion]);
 
   const severityRows = summary
     ? [
@@ -192,63 +233,28 @@ export function OverviewDashboard() {
   );
 
   return (
-    <div className="space-y-4">
-      {/* Side-by-side Select Region, Satellite, and Satellite Image bar */}
+    <div key={selectedSensor} className="atlas-enter space-y-4">
+      {/* Satellite-optimized context bar (centralized satellite chosen from left Sidebar) */}
       <section
         aria-label="Observation context"
-        className="atlas-card grid grid-cols-1 gap-3 bg-[linear-gradient(135deg,#FFFFFF_0%,#F2F7FF_100%)] p-4 md:grid-cols-12"
+        className="atlas-card flex flex-wrap items-center justify-between gap-4 bg-[linear-gradient(135deg,#FFFFFF_0%,#F2F7FF_100%)] p-4"
       >
-        <label className="space-y-1.5 text-xs md:col-span-4">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-              Select Region
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-atlas-primary px-2.5 py-0.5 text-[10px] font-semibold text-white">
+              {profile.title}
             </span>
-            {selectedRegion && (
-              <span className="truncate text-[10px] font-medium text-atlas-primary">
-                {formatRegionDisplay(selectedRegion)}
-              </span>
-            )}
+            <span className="text-[11px] font-medium text-atlas-primary">
+              {profile.specs}
+            </span>
           </div>
-          <select
-            id="overview-region-select"
-            value={regionId}
-            onChange={(e) => setRegionId(e.target.value)}
-            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-          >
-            <option value="">Choose a farming region</option>
-            {REGION_CONTEXT_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-            {customRegion && (
-              <option value={customRegion.id}>{customRegion.label}</option>
-            )}
-          </select>
-        </label>
+          <p className="text-xs font-medium text-atlas-text">{profile.focus}</p>
+          <p className="text-[11px] text-atlas-muted">
+            Active scores: {profile.activeMetrics}
+          </p>
+        </div>
 
-        <label className="space-y-1.5 text-xs md:col-span-3">
-          <span className="block pl-1 text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-            Satellite
-          </span>
-          <select
-            id="overview-satellite-select"
-            value={selectedSensor}
-            onChange={(e) =>
-              setSelectedSensor(e.target.value as SearchSensorFilter)
-            }
-            title={activeSatelliteMeta.summary}
-            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-          >
-            {SATELLITE_SELECTOR_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="space-y-1.5 text-xs md:col-span-5">
+        <label className="w-full space-y-1 text-xs md:w-[340px]">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
               Satellite Image
@@ -601,6 +607,21 @@ export function OverviewDashboard() {
           </div>
         </section>
       </div>
+
+      {/* Cloud Mask, ML Crop Risk Forecast & Spatial-Spectral Field Clusters */}
+      {(loadingIntelligence || intelligence) && (
+        <IntelligenceCard
+          data={intelligence}
+          loading={loadingIntelligence}
+          onInspectCluster={(cluster) => {
+            setSelectedPixel({
+              lon: cluster.centroid_lon,
+              lat: cluster.centroid_lat,
+            });
+            router.push("/microscope");
+          }}
+        />
+      )}
     </div>
   );
 }

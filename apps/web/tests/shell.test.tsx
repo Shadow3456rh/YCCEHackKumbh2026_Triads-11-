@@ -169,14 +169,18 @@ describe("Scientific Atlas Shell", () => {
       screen.getAllByText(/No image selected/).length,
     ).toBeGreaterThanOrEqual(1);
 
-    const regionSelect = screen.getByLabelText("Region or area of interest");
-    fireEvent.change(regionSelect, { target: { value: "nagpur-wardha-aoi" } });
-    expect(
-      screen.getByText("Nagpur–Wardha Cotton & Citrus Belt, Maharashtra"),
-    ).toBeInTheDocument();
+    // Centralized Satellite Sources selector defaults to Sentinel-2 L2A and warns when switching to empty satellite
+    const s2Btn = screen.getByRole("button", { name: /Sentinel-2 L2A/ });
+    expect(s2Btn).toHaveAttribute("aria-pressed", "true");
 
-    const satSelect = screen.getByLabelText("Satellite");
-    fireEvent.change(satSelect, { target: { value: "landsat" } });
-    expect(satSelect).toHaveValue("landsat");
+    const landsatBtn = screen.getByRole("button", { name: /Landsat 8\/9 L2/ });
+    fireEvent.click(landsatBtn);
+    expect(landsatBtn).toHaveAttribute("aria-pressed", "true");
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("No saved Landsat 8/9 L2 data yet"),
+      ).toBeInTheDocument(),
+    );
   });
 });

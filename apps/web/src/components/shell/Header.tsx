@@ -1,22 +1,16 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Menu, RefreshCw } from "lucide-react";
-import { formatSensorShort } from "@/lib/formatters";
-import {
-  REGION_CONTEXT_OPTIONS,
-  useAtlas,
-} from "@/lib/state/atlas-context";
+import { Menu, RefreshCw, Satellite } from "lucide-react";
+import { formatSensorName, formatSensorShort } from "@/lib/formatters";
+import { useAtlas } from "@/lib/state/atlas-context";
 import { getNavItemByPathname } from "./nav-items";
 
 export function Header() {
   const pathname = usePathname();
   const activeNav = getNavItemByPathname(pathname);
   const {
-    regionId,
-    setRegionId,
-    customRegion,
-    selectedScene,
+    selectedSensor,
     selectedDate,
     setMobileNavOpen,
     health,
@@ -30,9 +24,7 @@ export function Header() {
       ? "API ready"
       : "API unavailable";
 
-  const sensorLabel = selectedScene
-    ? formatSensorShort(selectedScene.sensor)
-    : null;
+  const sensorLabel = formatSensorShort(selectedSensor);
 
   return (
     <header className="sticky top-0 z-30 border-b border-atlas-border/70 bg-atlas-surface/85 backdrop-blur-xl">
@@ -58,37 +50,27 @@ export function Header() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="atlas-region-select" className="sr-only">
-              Region or area of interest
-            </label>
-            <select
-              id="atlas-region-select"
-              value={regionId}
-              onChange={(e) => setRegionId(e.target.value)}
-              className="h-9 max-w-[225px] rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-            >
-              <option value="">Select a region</option>
-              {REGION_CONTEXT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-              {customRegion && (
-                <option value={customRegion.id}>{customRegion.label}</option>
-              )}
-            </select>
+          <div
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 text-xs"
+            aria-label="Active satellite source"
+            title="Change satellite in the left Satellite Sources sidebar"
+          >
+            <Satellite
+              className="h-3.5 w-3.5 text-atlas-primary"
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-atlas-text">
+              {formatSensorName(selectedSensor)}
+            </span>
+            <span className="tabular-mono hidden rounded-full bg-atlas-skySoft px-2 py-0.5 text-[10px] font-semibold text-atlas-primary sm:inline">
+              {sensorLabel}
+            </span>
           </div>
 
           <div
             className="hidden items-center gap-1.5 rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 py-1.5 text-xs md:inline-flex"
             aria-label="Selected observation context"
           >
-            {sensorLabel && (
-              <span className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[11px] font-semibold text-atlas-primary">
-                {sensorLabel}
-              </span>
-            )}
             <span className="text-atlas-muted">Date:</span>
             <span className="tabular-mono text-atlas-text">
               {selectedDate ?? "No image selected"}

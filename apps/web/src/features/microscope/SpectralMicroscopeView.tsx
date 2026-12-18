@@ -13,13 +13,12 @@ import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
 import { ApiError } from "@/lib/api/client";
 import { queryPixel } from "@/lib/api/runtime";
-import type { PixelResponse, SearchSensorFilter } from "@/lib/api/types";
+import type { PixelResponse } from "@/lib/api/types";
 import {
   formatIndicatorPlain,
   formatMetric,
   formatSceneOptionLabel,
   formatSensorName,
-  SATELLITE_SELECTOR_OPTIONS,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
@@ -151,7 +150,6 @@ export function SpectralMicroscopeView() {
     selectedRegion,
     setCustomRegion,
     selectedSensor,
-    setSelectedSensor,
     scenes,
     selectedSceneId,
     selectedScene,
@@ -459,10 +457,9 @@ export function SpectralMicroscopeView() {
   );
 
   const sortedScenes = sortScenesForUi(scenes);
-  const filteredScenes =
-    selectedSensor === "all"
-      ? sortedScenes
-      : sortedScenes.filter((s) => s.sensor === selectedSensor);
+  const filteredScenes = sortedScenes.filter(
+    (s) => s.sensor === selectedSensor,
+  );
 
   const severityScore = pixelData?.severity.score ?? null;
   const severityCategory = pixelData?.severity.category ?? null;
@@ -478,27 +475,16 @@ export function SpectralMicroscopeView() {
   );
 
   return (
-    <div className="space-y-4">
-      {/* Shared Top Control Bar: Satellite + Satellite Image + Layer Pills + Clear Button */}
+    <div key={selectedSensor} className="atlas-enter space-y-4">
+      {/* Shared Top Control Bar: Active Satellite Badge + Satellite Image + Layer Pills + Speed + Clear */}
       <section
         aria-label="Satellite image selection controls"
         className="atlas-card flex flex-wrap items-center justify-between gap-2.5 bg-[linear-gradient(135deg,#FFFFFF_0%,#F2F7FF_100%)] px-4 py-3"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter by satellite"
-            value={selectedSensor}
-            onChange={(e) =>
-              setSelectedSensor(e.target.value as SearchSensorFilter)
-            }
-            className="h-9 rounded-full border border-atlas-border bg-white px-3.5 text-xs font-medium text-atlas-text shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-          >
-            {SATELLITE_SELECTOR_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <span className="inline-flex h-9 items-center rounded-full bg-atlas-skySoft px-3.5 text-xs font-semibold text-atlas-primary">
+            {formatSensorName(selectedSensor)}
+          </span>
 
           <label htmlFor="microscope-scene-select" className="sr-only">
             Satellite Image
@@ -674,7 +660,7 @@ export function SpectralMicroscopeView() {
               compact={isAnalyzedStage}
               heightClass={
                 isAnalyzedStage
-                  ? "h-[260px] sm:h-[290px] transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  ? "h-[300px] sm:h-[340px] lg:h-[calc(100vh-26rem)] lg:min-h-[260px] lg:max-h-[430px] transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   : "h-[520px] sm:h-[590px] lg:h-[630px] transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
               }
               ariaLabel="Spectral Microscope interactive satellite map"

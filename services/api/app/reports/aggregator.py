@@ -21,6 +21,7 @@ from app.config import Settings
 from app.providers.base import ProviderError
 from app.registry.store import RegistryStore
 from app.schemas.cubes import NormalizedCubeMetadata
+from app.schemas.intelligence import SceneIntelligenceRequest, SceneIntelligenceResponse
 from app.schemas.reports import (
     AreaBreakdown,
     DateToDateDelta,
@@ -31,6 +32,7 @@ from app.schemas.reports import (
 )
 from app.schemas.scenes import AOIInput, SceneRecord
 from app.science.engine import SpectralScienceEngine, WindowScienceResult
+from app.science.ml_model import run_scene_intelligence
 from app.storage.cube_store import CubeStore, NormalizedCubeHandle
 
 _CATEGORY_NAME_BY_ID = {
@@ -382,6 +384,10 @@ class ReportService:
                 )
             )
 
+        # Filter out isolated 1-pixel noise speckles when coherent multi-pixel clusters exist.
+        multi_px_candidates = [c for c in candidates if int(c[1]["pixel_count"]) >= 4]  # type: ignore[arg-type]
+        if multi_px_candidates:
+            candidates = multi_px_candidates
         candidates.sort(key=lambda item: item[0], reverse=True)
         zones: list[PriorityInspectionZone] = []
         for rank_idx, (_, info) in enumerate(candidates[:top_k], start=1):
@@ -767,4 +773,38 @@ class ReportService:
             field_verification_guidance=guidance,
             scientific_caveats=caveats,
             timing_ms=elapsed,
+        )
+
+    def compute_intelligence(self, req: SceneIntelligenceRequest) -> SceneIntelligenceResponse:
+        """Compute cloud-mask breakdown, scene-adaptive ML stress risk, and K-Means++ clusters."""
+        record, meta, handle = self._load_ready_scene(req.scene_id)
+        px_area_ha, _ = _compute_pixel_area_ha(meta)
+
+        r0, c0, win_h, win_w, clip_mask, win_tr, _, _, _ = self._clip_aoi_window(meta, req.aoi)
+        win_res = self._engine.analyze_window(
+            handle,
+            r0,
+            c0,
+            win_h,
+            win_w,
+            max_memory_budget_mb=self._settings.max_memory_budget_mb,
+        )
+        eligible_mask = clip_mask & win_res.masks.eligible_mask
+        intel = run_scene_intelligence(
+            sensor=meta.sensor,
+            crs_str=meta.crs,
+            win_tr=win_tr,
+            win_res=win_res,
+            eligible_mask=eligible_mask,
+            clip_mask=clip_mask,
+            pixel_area_ha=px_area_ha,
+            max_clusters=req.max_clusters,
+            seed=req.seed,
+        )
+        return SceneIntelligenceResponse(
+            scene_id=record.scene_id,
+            sensor=meta.sensor,
+            acquired_at=record.acquired_at,
+            analysis_resolution_m=meta.analysis_resolution_m,
+            **intel,  # type: ignore[arg-type]
         )

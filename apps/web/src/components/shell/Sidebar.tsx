@@ -31,26 +31,26 @@ function NavIcon({ id }: { id: NavItem["id"] }) {
 
 function OrbitalMark() {
   return (
-    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid">
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black shadow-sm">
       <svg
         width="20"
         height="20"
         viewBox="0 0 24 24"
         fill="none"
         aria-hidden="true"
-        className="shrink-0 text-atlas-spaceGlow"
+        className="shrink-0"
       >
-        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="12" cy="12" r="9" stroke="#FFFFFF" strokeWidth="1.5" />
         <ellipse
           cx="12"
           cy="12"
           rx="10.5"
           ry="4.2"
           transform="rotate(-24 12 12)"
-          stroke="currentColor"
+          stroke="#7DD3FC"
           strokeWidth="1.4"
         />
-        <circle cx="12" cy="12" r="2.3" fill="currentColor" />
+        <circle cx="12" cy="12" r="2.3" fill="#7DD3FC" />
       </svg>
     </span>
   );
@@ -96,7 +96,8 @@ function SidebarContent({
   mobileCloseButton?: boolean;
 }) {
   const pathname = usePathname();
-  const { toggleSidebar, health, scenes } = useAtlas();
+  const { toggleSidebar, health, scenes, selectedSensor, selectSatellite } =
+    useAtlas();
 
   const sentinelSource = health?.data?.sources.find(
     (s) => s.id === "sentinel-2-l2a",
@@ -161,9 +162,6 @@ function SidebarContent({
                   <span className="block font-heading text-sm font-semibold tracking-tight text-white">
                     SpectraEarth
                   </span>
-                  <span className="block font-mono text-[10px] uppercase tracking-wider text-sky-300/80">
-                    SDG-01 Atlas
-                  </span>
                 </div>
               )}
             </Link>
@@ -194,36 +192,60 @@ function SidebarContent({
           )}
         </div>
 
-        <nav aria-label="Primary navigation" className="space-y-1 p-2.5">
-          {ATLAS_NAV_ITEMS.map((item) => {
-            const isActive =
+        <nav aria-label="Primary navigation" className="relative p-2.5">
+          {(() => {
+            const activeIndex = ATLAS_NAV_ITEMS.findIndex((item) =>
               item.href === "/"
                 ? pathname === "/"
-                : pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.id}
-                href={item.href}
-                onClick={onNavigate}
-                aria-current={isActive ? "page" : undefined}
-                aria-label={item.label}
-                title={collapsed ? item.label : undefined}
-                className={`flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow ${
-                  collapsed ? "justify-center" : ""
-                } ${
-                  isActive
-                    ? "border border-atlas-spaceGlow/40 bg-atlas-spaceMid text-white shadow-[0_0_0_1px_rgba(56,189,248,0.18)]"
-                    : "border border-transparent text-slate-300 hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                <span className={isActive ? "text-atlas-spaceGlow" : "text-slate-400"}>
-                  <NavIcon id={item.id} />
-                </span>
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </Link>
+                : pathname.startsWith(item.href),
             );
-          })}
+            return (
+              <div className="relative flex flex-col gap-1">
+                {activeIndex >= 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-10 rounded-xl bg-white/[0.12] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                    style={{
+                      transform: `translateY(${activeIndex * 44}px)`,
+                    }}
+                  />
+                )}
+                {ATLAS_NAV_ITEMS.map((item) => {
+                  const isActive =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname.startsWith(item.href);
+
+                  return (
+                    <Link
+                      key={item.id}
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={isActive ? "page" : undefined}
+                      aria-label={item.label}
+                      title={collapsed ? item.label : undefined}
+                      className={`relative z-10 flex h-10 items-center gap-3 rounded-xl px-2.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow ${
+                        collapsed ? "justify-center" : ""
+                      } ${
+                        isActive
+                          ? "text-white"
+                          : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <span
+                        className={`transition-colors duration-200 ${
+                          isActive ? "text-atlas-spaceGlow" : "text-slate-400"
+                        }`}
+                      >
+                        <NavIcon id={item.id} />
+                      </span>
+                      {!collapsed && <span className="truncate">{item.label}</span>}
+                    </Link>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </nav>
       </div>
 
@@ -247,81 +269,88 @@ function SidebarContent({
               <span>Satellite Sources</span>
             </div>
 
-            <div className="space-y-2 rounded-2xl border border-atlas-spaceBorder/80 bg-atlas-spaceMid/85 p-3 text-xs">
-              <div>
-                <div className="flex items-center justify-between gap-1">
-                  <span className="flex items-center gap-1.5 font-medium text-white">
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        s2Online ? "bg-atlas-spaceGlow" : "bg-slate-400"
-                      }`}
-                    />
-                    Sentinel-2 L2A
-                  </span>
-                  <span className="tabular-mono text-[11px] text-sky-200/80">
-                    10–20 m
-                  </span>
-                </div>
-                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
-                  {formatSensorSummary(
-                    s2Scenes.length,
-                    latestS2,
-                    sentinelSource?.status,
-                    Boolean(health?.reachable),
-                  )}
-                </p>
-              </div>
-
-              <div className="border-t border-atlas-spaceBorder/70 pt-2">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="flex items-center gap-1.5 font-medium text-white">
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        emitReady ? "bg-atlas-spaceGlow" : "bg-slate-400"
-                      }`}
-                    />
-                    NASA EMIT L2A
-                  </span>
-                  <span className="tabular-mono text-[11px] text-sky-200/80">
-                    60 m
-                  </span>
-                </div>
-                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
-                  {formatSensorSummary(
-                    emitScenes.length,
-                    latestEmit,
-                    emitSource?.status,
-                    Boolean(health?.reachable),
-                  )}
-                </p>
-              </div>
-
-              <div className="border-t border-atlas-spaceBorder/70 pt-2">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="flex items-center gap-1.5 font-medium text-white">
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        landsatReady ? "bg-atlas-spaceGlow" : "bg-slate-400"
-                      }`}
-                    />
-                    Landsat 8/9 L2
-                  </span>
-                  <span className="tabular-mono text-[11px] text-sky-200/80">
-                    30 m
-                  </span>
-                </div>
-                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
-                  {formatSensorSummary(
-                    landsatScenes.length,
-                    latestLandsat,
-                    landsatSource?.status,
-                    Boolean(health?.reachable),
-                  )}
-                </p>
-              </div>
+            <div className="space-y-1.5" role="group" aria-label="Select satellite source">
+              {(
+                [
+                  {
+                    id: "sentinel2" as const,
+                    name: "Sentinel-2 L2A",
+                    res: "10–20 m",
+                    role: "Early leaf stress & field detail",
+                    count: s2Scenes.length,
+                    latest: latestS2,
+                    status: sentinelSource?.status,
+                    online: s2Online,
+                  },
+                  {
+                    id: "emit" as const,
+                    name: "NASA EMIT L2A",
+                    res: "60 m",
+                    role: "285-band deep diagnosis",
+                    count: emitScenes.length,
+                    latest: latestEmit,
+                    status: emitSource?.status,
+                    online: emitReady,
+                  },
+                  {
+                    id: "landsat" as const,
+                    name: "Landsat 8/9 L2",
+                    res: "30 m",
+                    role: "Cloud-gap fill & thermal",
+                    count: landsatScenes.length,
+                    latest: latestLandsat,
+                    status: landsatSource?.status,
+                    online: landsatReady,
+                  },
+                ]
+              ).map((sat) => {
+                const active = selectedSensor === sat.id;
+                return (
+                  <button
+                    key={sat.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectSatellite(sat.id)}
+                    className={`w-full rounded-2xl p-2.5 text-left text-xs transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow ${
+                      active
+                        ? "bg-white/15"
+                        : "bg-white/5 hover:bg-white/10"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5 font-medium text-white">
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            sat.online ? "bg-atlas-spaceGlow" : "bg-slate-400"
+                          }`}
+                        />
+                        {sat.name}
+                      </span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                          active
+                            ? "bg-atlas-spaceGlow text-atlas-spaceDeep"
+                            : "bg-white/10 text-sky-200/80"
+                        }`}
+                      >
+                        {active ? "Active" : sat.res}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-sky-200/75">
+                      {sat.role}
+                    </p>
+                    <p className="tabular-mono mt-0.5 text-[10px] text-slate-300/90">
+                      {formatSensorSummary(
+                        sat.count,
+                        sat.latest,
+                        sat.status,
+                        Boolean(health?.reachable),
+                      )}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </section>
         )}
