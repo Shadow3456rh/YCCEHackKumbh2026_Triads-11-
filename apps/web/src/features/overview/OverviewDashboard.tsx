@@ -3,13 +3,30 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  Clock,
+  Download,
+  Minus,
+  ShieldCheck,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { IntelligenceCard } from "@/components/feedback/IntelligenceCard";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
+import {
+  exportDistrictReport,
+  generateDistrictReport,
+  type DateToDateDelta,
+} from "@/lib/api/reports";
 import { postAnalysisIntelligence } from "@/lib/api/runtime";
-import type { SceneIntelligenceResponse } from "@/lib/api/types";
+import type {
+  FieldClusterZone,
+  SceneIntelligenceResponse,
+} from "@/lib/api/types";
 import {
   formatSceneAge,
   formatSceneOptionLabel,
@@ -28,21 +45,105 @@ const SATELLITE_PROFILES = {
     title: "Sentinel-2 L2A",
     focus: "Best for weekly farm checks & early leaf stress",
     specs: "10–20 m detail · 12 bands + Red-Edge",
+    revisit: "~5d revisit",
     activeMetrics: "Greenness · Leaf Health · Moisture · Spectral Match",
   },
   emit: {
     title: "NASA EMIT L2A",
     focus: "Best for deep spectral diagnosis & fine stress patterns",
     specs: "60 m pixels · 285 continuous light bands",
+    revisit: "Irregular ISS orbit",
     activeMetrics: "Full Spectrum · Leaf Health · Moisture · Red-Edge Slope",
   },
   landsat: {
     title: "Landsat 8/9 L2",
     focus: "Best for filling cloudy gaps & multi-year history",
     specs: "30 m detail · Thermal band included · No Red-Edge",
+    revisit: "~8d revisit",
     activeMetrics: "Greenness · Moisture · Spectral Match (weights adjusted)",
   },
 } as const;
+
+function FieldHealthGauge({
+  score,
+  healthyPct,
+  stressedPct,
+}: {
+  score: number;
+  healthyPct: number;
+  stressedPct: number;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clamped / 100);
+  const strokeColor =
+    clamped >= 75
+      ? "#2E7D32"
+      : clamped >= 55
+        ? "#D6A600"
+        : clamped >= 30
+          ? "#DD751E"
+          : "#B83232";
+  const verdict =
+    clamped >= 75
+      ? "Mostly healthy"
+      : clamped >= 55
+        ? "Mild watch"
+        : clamped >= 30
+          ? "Check stressed zones"
+          : "Action needed soon";
+
+  return (
+    <div className="atlas-soft-panel flex items-center gap-3.5 p-3.5 text-xs">
+      <div className="relative h-20 w-20 shrink-0">
+        <svg
+          viewBox="0 0 88 88"
+          className="h-full w-full -rotate-90"
+          role="img"
+          aria-label={`Common crop health score ${clamped} out of 100`}
+        >
+          <circle
+            cx="44"
+            cy="44"
+            r={radius}
+            fill="none"
+            stroke="#DCE3EB"
+            strokeWidth="8"
+          />
+          <circle
+            cx="44"
+            cy="44"
+            r={radius}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            className="transition-[stroke-dashoffset] duration-700 ease-out"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+          <span className="tabular-mono text-lg font-bold text-atlas-text">
+            {clamped}
+          </span>
+          <span className="text-[9px] font-medium text-atlas-muted">/ 100</span>
+        </div>
+      </div>
+
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold text-atlas-text">Common Crop Health</p>
+        <p className="text-[11px] font-medium" style={{ color: strokeColor }}>
+          {verdict}
+        </p>
+        <p className="text-[11px] text-atlas-muted">
+          {healthyPct.toFixed(0)}% Healthy · {stressedPct.toFixed(0)}% Stressed
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export function OverviewDashboard() {
   const router = useRouter();
@@ -125,19 +226,25 @@ export function OverviewDashboard() {
   const [intelligence, setIntelligence] =
     useState<SceneIntelligenceResponse | null>(null);
   const [loadingIntelligence, setLoadingIntelligence] = useState(false);
+  const [temporalDelta, setTemporalDelta] = useState<DateToDateDelta | null>(
+    null,
+  );
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   useEffect(() => {
     if (!selectedSceneId || !selectedScene?.is_prepared) {
       setIntelligence(null);
       setLoadingIntelligence(false);
+      setTemporalDelta(null);
       return;
     }
     const controller = new AbortController();
+    const aoiPayload = selectedRegion ? { bbox: selectedRegion.bbox } : null;
     setLoadingIntelligence(true);
     void postAnalysisIntelligence(
       {
         scene_id: selectedSceneId,
-        aoi: selectedRegion ? { bbox: selectedRegion.bbox } : null,
+        aoi: aoiPayload,
         max_clusters: 5,
       },
       controller.signal,
@@ -154,8 +261,80 @@ export function OverviewDashboard() {
           setLoadingIntelligence(false);
         }
       });
+
+    void generateDistrictReport(
+      {
+        scene_id: selectedSceneId,
+        aoi: aoiPayload,
+        scope_type: "user_aoi",
+        scope_name: selectedRegion?.label ?? "Selected Field Area",
+        top_k_zones: 3,
+        use_llm_wording: false,
+      },
+      controller.signal,
+    )
+      .then((report) => {
+        if (!controller.signal.aborted) {
+          setTemporalDelta(report.temporal_delta ?? null);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTemporalDelta(null);
+        }
+      });
+
     return () => controller.abort();
   }, [selectedSceneId, selectedScene?.is_prepared, selectedRegion]);
+
+  const handleQuickPdfExport = useCallback(async () => {
+    if (!selectedSceneId || !selectedScene?.is_prepared || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const { blob, filename } = await exportDistrictReport(
+        {
+          scene_id: selectedSceneId,
+          aoi: selectedRegion ? { bbox: selectedRegion.bbox } : null,
+          scope_type: "user_aoi",
+          scope_name: selectedRegion?.label ?? "Selected Field Area",
+          top_k_zones: 5,
+          use_llm_wording: false,
+        },
+        "pdf",
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Quietly fail; user can retry or use full District Reports page.
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [selectedSceneId, selectedScene?.is_prepared, selectedRegion, exportingPdf]);
+
+  const handleClusterInspect = useCallback(
+    (cluster: FieldClusterZone) => {
+      setSelectedPixel({
+        lon: cluster.centroid_lon,
+        lat: cluster.centroid_lat,
+      });
+      router.push("/microscope");
+    },
+    [setSelectedPixel, router],
+  );
+
+  const priorityClusters = useMemo(
+    () =>
+      (intelligence?.clusters ?? [])
+        .filter((c) => c.risk_level === "elevated" || c.risk_level === "critical")
+        .slice(0, 2),
+    [intelligence],
+  );
 
   const severityRows = summary
     ? [
@@ -247,6 +426,10 @@ export function OverviewDashboard() {
             <span className="text-[11px] font-medium text-atlas-primary">
               {profile.specs}
             </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-atlas-skySoft px-2.5 py-0.5 text-[10px] font-medium text-atlas-primary">
+              <Clock className="h-3 w-3" aria-hidden="true" />
+              {profile.revisit}
+            </span>
           </div>
           <p className="text-xs font-medium text-atlas-text">{profile.focus}</p>
           <p className="text-[11px] text-atlas-muted">
@@ -254,31 +437,45 @@ export function OverviewDashboard() {
           </p>
         </div>
 
-        <label className="w-full space-y-1 text-xs md:w-[340px]">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-              Satellite Image
-            </span>
-            {selectedScene && (
-              <span className="tabular-mono text-[10px] font-medium text-atlas-primary">
-                {selectedDate} · {formatSceneAge(selectedScene.acquired_at)}
+        <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
+          <label className="min-w-[220px] flex-1 space-y-1 text-xs md:w-[320px]">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+                Satellite Image
               </span>
-            )}
-          </div>
-          <select
-            id="overview-scene-select"
-            value={selectedSceneId ?? ""}
-            onChange={(e) => selectScene(e.target.value || null)}
-            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-          >
-            <option value="">No image selected</option>
-            {filteredScenes.map((scene) => (
-              <option key={scene.scene_id} value={scene.scene_id}>
-                {formatSceneOptionLabel(scene)}
-              </option>
-            ))}
-          </select>
-        </label>
+              {selectedScene && (
+                <span className="tabular-mono text-[10px] font-medium text-atlas-primary">
+                  {selectedDate} · {formatSceneAge(selectedScene.acquired_at)}
+                </span>
+              )}
+            </div>
+            <select
+              id="overview-scene-select"
+              value={selectedSceneId ?? ""}
+              onChange={(e) => selectScene(e.target.value || null)}
+              className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            >
+              <option value="">No image selected</option>
+              {filteredScenes.map((scene) => (
+                <option key={scene.scene_id} value={scene.scene_id}>
+                  {formatSceneOptionLabel(scene)}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {selectedScene?.is_prepared && (
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={() => void handleQuickPdfExport()}
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-atlas-border bg-white px-4 text-xs font-semibold text-atlas-primary shadow-sm transition-colors hover:border-atlas-primary/60 hover:bg-atlas-skySoft disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{exportingPdf ? "Exporting…" : "Quick PDF"}</span>
+            </button>
+          )}
+        </div>
       </section>
 
       {!selectedSceneId && latestReadyScene && (
@@ -344,6 +541,62 @@ export function OverviewDashboard() {
           </div>
         ))}
       </section>
+
+      {/* Change vs Previous Pass trend pill (real same-sensor temporal delta) */}
+      {temporalDelta && temporalDelta.common_eligible_pixels > 0 && (() => {
+        const dNdvi = temporalDelta.mean_delta_ndvi;
+        const dSev = temporalDelta.mean_delta_severity_0_100;
+        const improving =
+          (dSev !== null && dSev <= -2) || (dNdvi !== null && dNdvi >= 0.03);
+        const worsening =
+          (dSev !== null && dSev >= 2) || (dNdvi !== null && dNdvi <= -0.03);
+        const statusLabel = improving
+          ? "Improving"
+          : worsening
+            ? "Needs Watch"
+            : "Stable";
+        const TrendIcon = improving
+          ? TrendingUp
+          : worsening
+            ? TrendingDown
+            : Minus;
+        const fmtSigned = (v: number, digits: number) =>
+          `${v > 0 ? "+" : ""}${v.toFixed(digits)}`;
+
+        return (
+          <section
+            aria-label="Change since last satellite pass"
+            className="atlas-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-atlas-skySoft px-2.5 py-1 font-semibold text-atlas-primary">
+                <TrendIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{statusLabel}</span>
+              </span>
+              <span className="font-medium text-atlas-text">
+                Change vs {temporalDelta.days_between} day
+                {temporalDelta.days_between === 1 ? "" : "s"} ago
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              {dNdvi !== null && (
+                <span className="tabular-mono rounded-full bg-atlas-skyTint px-2.5 py-1 text-atlas-text">
+                  Greenness: <strong>{fmtSigned(dNdvi, 2)}</strong>
+                </span>
+              )}
+              {dSev !== null && (
+                <span className="tabular-mono rounded-full bg-atlas-skyTint px-2.5 py-1 text-atlas-text">
+                  Stress: <strong>{fmtSigned(dSev, 1)}</strong> pts
+                </span>
+              )}
+              <span className="text-atlas-muted">
+                {temporalDelta.common_eligible_pixels.toLocaleString()} matched spots
+              </span>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Main dominant map + merged Field Health & Observation Dates panel */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -415,6 +668,8 @@ export function OverviewDashboard() {
             loadingOverlay={loadingTileMetadata || loadingSummary}
             onPixelClick={handleMapPixelClick}
             onLocationSelect={handleLocationSelect}
+            clusters={intelligence?.clusters}
+            onClusterClick={handleClusterInspect}
             heightClass="h-[480px] sm:h-[560px]"
             ariaLabel="Overview agricultural health map"
           />
@@ -442,26 +697,79 @@ export function OverviewDashboard() {
             {summary ? (
               <div className="space-y-3">
                 {healthyCropPct !== null && stressedCropPct !== null && (
-                  <div className="atlas-soft-panel space-y-1.5 p-3.5 text-xs">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-semibold text-atlas-text">
-                        Common Crop Health
-                      </span>
-                      <span className="tabular-mono font-bold text-atlas-primary">
-                        {healthyCropPct.toFixed(0)} / 100
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-medium text-atlas-text">
-                      {healthyCropPct.toFixed(0)}% Healthy ·{" "}
-                      {stressedCropPct.toFixed(0)}% Stressed
+                  <FieldHealthGauge
+                    score={healthyCropPct}
+                    healthyPct={healthyCropPct}
+                    stressedPct={stressedCropPct}
+                  />
+                )}
+
+                {(summary.excluded_pixels > 0 ||
+                  summary.naive_baseline_flagged_pixels > 0) && (
+                  <div className="flex items-start gap-2 rounded-2xl bg-atlas-skySoft/75 px-3 py-2.5 text-[11px] leading-snug text-atlas-text">
+                    <ShieldCheck
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atlas-primary"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Smart masking skipped{" "}
+                      <strong className="tabular-mono">
+                        {summary.excluded_pixels.toLocaleString()}
+                      </strong>{" "}
+                      non-crop spots (clouds, soil, roofs)
+                      {summary.naive_baseline_flagged_pixels > 0 ? (
+                        <>
+                          {" "}
+                          — avoiding{" "}
+                          <strong className="tabular-mono">
+                            {summary.naive_baseline_flagged_pixels.toLocaleString()}
+                          </strong>{" "}
+                          naive alerts.
+                        </>
+                      ) : (
+                        "."
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                {priorityClusters.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-atlas-text">
+                      What to Check First
                     </p>
-                    <p className="text-[11px] leading-relaxed text-atlas-muted">
-                      {stressedCropPct < 20
-                        ? "Most active cropland in this image looks healthy."
-                        : stressedCropPct < 45
-                          ? "Some stress patches found; click orange/red areas to inspect."
-                          : "Widespread stress detected; check orange/red zones first."}
-                    </p>
+                    {priorityClusters.map((cluster) => (
+                      <button
+                        key={cluster.zone_id}
+                        type="button"
+                        onClick={() => handleClusterInspect(cluster)}
+                        className="flex w-full items-center justify-between gap-2 rounded-2xl bg-atlas-skyTint/90 px-3 py-2 text-left text-[11px] transition-colors hover:bg-atlas-skySoft"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                            style={{
+                              backgroundColor:
+                                cluster.risk_level === "critical"
+                                  ? "#B83232"
+                                  : "#DD751E",
+                            }}
+                          >
+                            {cluster.rank}
+                          </span>
+                          <span className="truncate font-medium text-atlas-text">
+                            {cluster.cluster_label}
+                          </span>
+                          <span className="tabular-mono shrink-0 text-atlas-muted">
+                            {cluster.area_ha.toFixed(1)} ha
+                          </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-atlas-primary">
+                          Inspect
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
 
@@ -613,13 +921,7 @@ export function OverviewDashboard() {
         <IntelligenceCard
           data={intelligence}
           loading={loadingIntelligence}
-          onInspectCluster={(cluster) => {
-            setSelectedPixel({
-              lon: cluster.centroid_lon,
-              lat: cluster.centroid_lat,
-            });
-            router.push("/microscope");
-          }}
+          onInspectCluster={handleClusterInspect}
         />
       )}
     </div>

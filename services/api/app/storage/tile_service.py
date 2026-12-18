@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 import threading
 from collections import OrderedDict
@@ -23,11 +24,18 @@ from app.config import Settings
 from app.providers.base import ProviderError
 from app.registry.store import RegistryStore
 from app.schemas.cubes import NormalizedCubeMetadata
-from app.schemas.runtime import LegendEntry, SceneTileMetadataResponse, TileLayerInfo, TileLayerType
+from app.schemas.runtime import (
+    LegendEntry,
+    SceneTileMetadataResponse,
+    SuperpixelStatsResponse,
+    TileLayerInfo,
+    TileLayerType,
+)
 from app.science.config import load_science_config
 from app.science.engine import SpectralScienceEngine
 from app.science.indices import aggregate_emit_window
 from app.science.masks import ExclusionBit
+from app.science.superpixels import compute_superpixel_classification
 from app.storage.cube_store import CubeStore
 
 _TMS = morecantile.tms.get("WebMercatorQuad")
@@ -127,6 +135,7 @@ class TileService:
         self._lock = threading.RLock()
         self._png_cache: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
         self._derived_cache: OrderedDict[str, tuple[np.ndarray, Affine, CRS]] = OrderedDict()
+        self._superpixel_cache: OrderedDict[str, tuple[np.ndarray, Affine, CRS]] = OrderedDict()
         self._rgb_cache: OrderedDict[
             str, tuple[np.ndarray, np.ndarray, Affine, CRS]
         ] = OrderedDict()
@@ -350,6 +359,107 @@ class TileService:
         tmp_path.replace(out_path)
         return out_path
 
+    def _superpixel_paths(self, meta: NormalizedCubeMetadata) -> tuple[Path, Path]:
+        cfg_ver = _safe_id(self._engine.config_version)
+        base_dir = (
+            self._tile_dir
+            / meta.sensor
+            / _safe_id(meta.scene_id)
+            / _safe_id(meta.pipeline_version)
+        ).resolve()
+        return base_dir / f"superpixel_{cfg_ver}.tif", base_dir / f"superpixel_{cfg_ver}.json"
+
+    def _ensure_superpixel_raster(self, meta: NormalizedCubeMetadata) -> tuple[Path, dict]:
+        """Compute and cache SLIC superpixel-classified 3-band raster (leaves original intact)."""
+        out_path, stats_path = self._superpixel_paths(meta)
+        if out_path.is_file() and stats_path.is_file():
+            try:
+                stats = json.loads(stats_path.read_text(encoding="utf-8"))
+                return out_path, stats
+            except Exception:
+                pass
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = self._cube_store.open_handle(meta)
+        win = self._engine.analyze_window(
+            handle,
+            0,
+            0,
+            meta.height,
+            meta.width,
+            max_memory_budget_mb=self._settings.max_memory_budget_mb,
+        )
+        sp_res = compute_superpixel_classification(win)
+
+        # Preserve crisp original pixel-level quality/cloud mask untouched
+        bm = win.masks.bitmask
+        q_band = np.zeros((meta.height, meta.width), dtype=np.uint8)
+        q_band[win.masks.eligible_mask] = 1
+        q_band[(bm & (int(ExclusionBit.CLOUD) | int(ExclusionBit.SNOW_ICE))) > 0] = 2
+        q_band[(bm & (int(ExclusionBit.SHADOW) | int(ExclusionBit.WATER))) > 0] = 3
+        q_band[(bm & (int(ExclusionBit.BRIGHT_ROOF) | int(ExclusionBit.BARE_SOIL))) > 0] = 4
+        q_band[(bm & int(ExclusionBit.NODATA)) > 0] = 0
+
+        tmp_path = out_path.with_suffix(".tif.tmp")
+        with rasterio.open(
+            tmp_path,
+            "w",
+            driver="GTiff",
+            height=meta.height,
+            width=meta.width,
+            count=3,
+            dtype="uint8",
+            crs=meta.crs,
+            transform=Affine(*meta.transform),
+            compress="deflate",
+        ) as dst:
+            dst.write(sp_res.stress_category_sp, 1)
+            dst.write(q_band, 2)
+            dst.write(sp_res.ndvi_u8_sp, 3)
+        tmp_path.replace(out_path)
+
+        stats = {
+            "scene_id": meta.scene_id,
+            "algorithm": "SLIC Multi-Spectral Superpixel",
+            "step_px": sp_res.step_px,
+            "compactness": sp_res.compactness,
+            "superpixel_count": sp_res.superpixel_count,
+            "eligible_pixels": sp_res.eligible_pixels,
+            "mean_pixels_per_superpixel": sp_res.mean_pixels_per_superpixel,
+            "reduction_ratio": sp_res.reduction_ratio,
+            "timing_ms": sp_res.timing_ms,
+        }
+        tmp_stats = stats_path.with_suffix(".json.tmp")
+        tmp_stats.write_text(json.dumps(stats), encoding="utf-8")
+        tmp_stats.replace(stats_path)
+        return out_path, stats
+
+    def get_superpixel_stats(self, scene_id: str) -> SuperpixelStatsResponse:
+        meta = self._load_meta(scene_id)
+        _, stats = self._ensure_superpixel_raster(meta)
+        return SuperpixelStatsResponse(**stats)
+
+    def _get_superpixel_source(
+        self, meta: NormalizedCubeMetadata
+    ) -> tuple[np.ndarray, Affine, CRS]:
+        cache_key = f"{meta.scene_id}:{meta.pipeline_version}:{self._engine.config_version}:sp"
+        with self._lock:
+            cached = self._superpixel_cache.get(cache_key)
+            if cached is not None:
+                self._superpixel_cache.move_to_end(cache_key)
+                return cached
+
+        sp_tif, _ = self._ensure_superpixel_raster(meta)
+        with rasterio.open(sp_tif) as src:
+            arr_3hw = src.read()
+            entry = (arr_3hw, src.transform, src.crs)
+
+        with self._lock:
+            self._superpixel_cache[cache_key] = entry
+            while len(self._superpixel_cache) > 8:
+                self._superpixel_cache.popitem(last=False)
+        return entry
+
     def render_tile(
         self,
         scene_id: str,
@@ -357,13 +467,17 @@ class TileService:
         z: int,
         x: int,
         y: int,
+        *,
+        superpixel: bool = False,
     ) -> bytes:
         meta = self._load_meta(scene_id)
+        use_sp = bool(superpixel and layer in ("stress", "ndvi"))
         cache_key = (
             meta.scene_id,
             meta.pipeline_version,
             self._engine.config_version,
             layer,
+            "sp" if use_sp else "px",
             str(z),
             str(x),
             str(y),
@@ -397,7 +511,7 @@ class TileService:
         if layer == "rgb":
             png_bytes = self._render_rgb_tile(meta, dst_transform)
         else:
-            png_bytes = self._render_derived_tile(meta, layer, dst_transform)
+            png_bytes = self._render_derived_tile(meta, layer, dst_transform, superpixel=use_sp)
 
         with self._lock:
             self._png_cache[cache_key] = png_bytes
@@ -523,8 +637,14 @@ class TileService:
         meta: NormalizedCubeMetadata,
         layer: TileLayerType,
         dst_transform: Affine,
+        *,
+        superpixel: bool = False,
     ) -> bytes:
-        arr_3hw, src_tr, src_crs = self._get_derived_source(meta)
+        arr_3hw, src_tr, src_crs = (
+            self._get_superpixel_source(meta)
+            if superpixel
+            else self._get_derived_source(meta)
+        )
         band_idx = {"stress": 0, "quality": 1, "cloud_mask": 1, "ndvi": 2}[layer]
         sentinel_nodata = 255 if layer == "stress" else 0
 

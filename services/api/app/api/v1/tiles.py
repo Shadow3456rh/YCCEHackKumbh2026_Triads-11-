@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from app.providers.base import ProviderError
-from app.schemas.runtime import SceneTileMetadataResponse, TileLayerType
+from app.schemas.runtime import SceneTileMetadataResponse, SuperpixelStatsResponse, TileLayerType
 
 router = APIRouter(prefix="/tiles", tags=["tiles"])
 
@@ -38,6 +38,22 @@ def get_tile_metadata(
         ) from exc
 
 
+@router.get("/{scene_id}/superpixels/stats", response_model=SuperpixelStatsResponse)
+def get_superpixel_stats(
+    scene_id: Annotated[str, Path(min_length=3, max_length=300)],
+    request: Request,
+) -> SuperpixelStatsResponse:
+    """Return SLIC multi-spectral superpixel segmentation stats (computes & caches lazily)."""
+    tile_service = request.app.state.tile_service
+    try:
+        return tile_service.get_superpixel_stats(scene_id)
+    except ProviderError as exc:
+        raise HTTPException(
+            status_code=_http_status_for_error(exc.error_code),
+            detail={"error_code": exc.error_code, "message": exc.message},
+        ) from exc
+
+
 @router.get(
     "/{scene_id}/{layer}/{z}/{x}/{y}.png",
     responses={200: {"content": {"image/png": {}}}},
@@ -49,8 +65,9 @@ def get_raster_tile(
     x: Annotated[int, Path(ge=0)],
     y: Annotated[int, Path(ge=0)],
     request: Request,
+    superpixel: Annotated[bool, Query()] = False,
 ) -> Response:
-    """Serve a 256x256 RGBA PNG tile for the requested scene and computed layer."""
+    """Serve a 256x256 RGBA PNG tile for the original pixel or SLIC superpixel-classified layer."""
     max_tile = (1 << z) - 1
     if x > max_tile or y > max_tile:
         raise HTTPException(
@@ -63,7 +80,14 @@ def get_raster_tile(
 
     tile_service = request.app.state.tile_service
     try:
-        png_bytes = tile_service.render_tile(scene_id, layer, z, x, y)
+        png_bytes = tile_service.render_tile(
+            scene_id,
+            layer,
+            z,
+            x,
+            y,
+            superpixel=superpixel,
+        )
     except ProviderError as exc:
         raise HTTPException(
             status_code=_http_status_for_error(exc.error_code),

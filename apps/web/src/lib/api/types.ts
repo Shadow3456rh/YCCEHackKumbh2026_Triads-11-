@@ -278,6 +278,18 @@ export interface AnalysisSummaryRequest {
   aoi?: AOIInput | null;
 }
 
+export interface SuperpixelStatsResponse {
+  scene_id: string;
+  algorithm: string;
+  step_px: number;
+  compactness: number;
+  superpixel_count: number;
+  eligible_pixels: number;
+  mean_pixels_per_superpixel: number;
+  reduction_ratio: number;
+  timing_ms: number;
+}
+
 export interface AnalysisSummaryResponse {
   scene_id: string;
   sensor: SensorType;

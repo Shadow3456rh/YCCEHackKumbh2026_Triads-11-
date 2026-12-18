@@ -26,10 +26,15 @@ WORKDIR /app/services/api
 
 COPY configs /app/configs
 COPY services/api/pyproject.toml /app/services/api/pyproject.toml
-COPY services/api/app /app/services/api/app
 
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir .
+RUN mkdir -p /app/services/api/app && \
+    touch /app/services/api/app/__init__.py && \
+    pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir --no-build-isolation . && \
+    rm -rf /app/services/api/app
+
+COPY services/api/app /app/services/api/app
+RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends libexpat1 && \

@@ -6,6 +6,7 @@ import type {
   SceneIntelligenceRequest,
   SceneIntelligenceResponse,
   SceneTileMetadataResponse,
+  SuperpixelStatsResponse,
   TileLayerType,
 } from "./types";
 
@@ -69,6 +70,16 @@ export function postAnalysisSummary(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+export function getSuperpixelStats(
+  sceneId: string,
+  signal?: AbortSignal,
+): Promise<SuperpixelStatsResponse> {
+  return apiFetch<SuperpixelStatsResponse>(
+    `/api/v1/tiles/${encodeURIComponent(sceneId)}/superpixels/stats`,
+    { signal },
+  );
 }
 
 export function postAnalysisIntelligence(

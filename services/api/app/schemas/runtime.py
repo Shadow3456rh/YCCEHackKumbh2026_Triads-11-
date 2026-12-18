@@ -133,6 +133,20 @@ class AnalysisSummaryRequest(BaseModel):
     aoi: AOIInput | None = None
 
 
+class SuperpixelStatsResponse(BaseModel):
+    """Metadata describing the SLIC multi-spectral superpixel segmentation for a scene."""
+
+    scene_id: str
+    algorithm: str = "SLIC Multi-Spectral Superpixel"
+    step_px: int = Field(ge=1)
+    compactness: float = Field(gt=0.0)
+    superpixel_count: int = Field(ge=0)
+    eligible_pixels: int = Field(ge=0)
+    mean_pixels_per_superpixel: float = Field(ge=0.0)
+    reduction_ratio: float = Field(ge=0.0)
+    timing_ms: float = Field(ge=0.0)
+
+
 class AnalysisSummaryResponse(BaseModel):
     """Area totals and explicit pixel/coverage denominators computed from real scene arrays."""
 

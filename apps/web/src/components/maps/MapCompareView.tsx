@@ -40,6 +40,7 @@ export function MapCompareView({
   loadingOverlay = false,
 }: MapCompareViewProps) {
   const [compareMode, setCompareMode] = useState<CompareMode>("single");
+  const [superpixelMode, setSuperpixelMode] = useState<boolean>(false);
   const [swipePct, setSwipePct] = useState<number>(50);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [sharedViewport, setSharedViewport] = useState<ViewportState | null>(
@@ -131,6 +132,24 @@ export function MapCompareView({
           })}
         </div>
 
+        {sceneId && tileMetadata && compareMode !== "single" && (
+          <button
+            type="button"
+            aria-pressed={superpixelMode}
+            onClick={() => setSuperpixelMode((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              superpixelMode
+                ? "border-atlas-primary bg-atlas-primary text-white shadow-sm"
+                : "border-atlas-border bg-white text-atlas-muted hover:border-atlas-primary/50 hover:text-atlas-primary"
+            }`}
+            title="Toggle SLIC superpixel segmentation filter on the classified map"
+          >
+            <span>
+              {superpixelMode ? "Superpixels: On" : "Superpixels: Off"}
+            </span>
+          </button>
+        )}
+
         {compareMode === "swipe" && (
           <span className="text-[11px] text-atlas-muted">
             Drag the center handle left or right to compare{" "}
@@ -154,6 +173,8 @@ export function MapCompareView({
           onToggleDrawAoi={onToggleDrawAoi}
           onAoiDrawn={onAoiDrawn}
           onLocationSelect={onLocationSelect}
+          superpixelMode={superpixelMode}
+          onToggleSuperpixel={() => setSuperpixelMode((prev) => !prev)}
           loadingOverlay={loadingOverlay}
           heightClass="h-[480px] sm:h-[560px]"
           ariaLabel={`Map showing ${compareLayer} layer`}
@@ -199,6 +220,7 @@ export function MapCompareView({
               sceneId={sceneId}
               tileMetadata={tileMetadata}
               layer={compareLayer}
+              superpixelMode={superpixelMode}
               footprintGeojson={footprintGeojson}
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
@@ -230,6 +252,7 @@ export function MapCompareView({
               sceneId={sceneId}
               tileMetadata={tileMetadata}
               layer={compareLayer}
+              superpixelMode={superpixelMode}
               footprintGeojson={footprintGeojson}
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}

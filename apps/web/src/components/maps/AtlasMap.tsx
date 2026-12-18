@@ -21,7 +21,13 @@ import {
 } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 import { API_BASE } from "@/lib/api/client";
-import type { SceneTileMetadataResponse, TileLayerType } from "@/lib/api/types";
+import { getSuperpixelStats } from "@/lib/api/runtime";
+import type {
+  FieldClusterZone,
+  SceneTileMetadataResponse,
+  SuperpixelStatsResponse,
+  TileLayerType,
+} from "@/lib/api/types";
 import {
   bboxAroundPoint,
   describeOfflineLocation,
@@ -55,6 +61,10 @@ interface AtlasMapProps {
   onToggleDrawAoi?: () => void;
   onAoiDrawn?: (bbox: [number, number, number, number]) => void;
   onLocationSelect?: (location: SelectedLocationInfo) => void;
+  clusters?: FieldClusterZone[];
+  onClusterClick?: (cluster: FieldClusterZone) => void;
+  superpixelMode?: boolean;
+  onToggleSuperpixel?: () => void;
   viewport?: ViewportState | null;
   onViewportChange?: (vp: ViewportState) => void;
   heightClass?: string;
@@ -326,6 +336,10 @@ export const AtlasMap = memo(function AtlasMap({
   onToggleDrawAoi,
   onAoiDrawn,
   onLocationSelect,
+  clusters,
+  onClusterClick,
+  superpixelMode: controlledSuperpixelMode,
+  onToggleSuperpixel,
   viewport,
   onViewportChange,
   heightClass = "h-[480px] sm:h-[560px]",
@@ -351,6 +365,20 @@ export const AtlasMap = memo(function AtlasMap({
   const [basemap, setBasemap] = useState<BasemapStyleId>("satellite");
   const [overlayOpacity, setOverlayOpacity] = useState<number>(0.88);
   const [showCloudMask, setShowCloudMask] = useState<boolean>(true);
+  const [internalSuperpixelMode, setInternalSuperpixelMode] =
+    useState<boolean>(false);
+  const [spStats, setSpStats] = useState<SuperpixelStatsResponse | null>(null);
+  const superpixelActive =
+    controlledSuperpixelMode !== undefined
+      ? controlledSuperpixelMode
+      : internalSuperpixelMode;
+  const handleToggleSuperpixel = useCallback(() => {
+    if (onToggleSuperpixel) {
+      onToggleSuperpixel();
+    } else {
+      setInternalSuperpixelMode((prev) => !prev);
+    }
+  }, [onToggleSuperpixel]);
   const [is3D, setIs3D] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -389,6 +417,14 @@ export const AtlasMap = memo(function AtlasMap({
 
   const onLocationSelectRef = useRef(onLocationSelect);
   onLocationSelectRef.current = onLocationSelect;
+
+  const clustersRef = useRef(clusters);
+  clustersRef.current = clusters;
+
+  const onClusterClickRef = useRef(onClusterClick);
+  onClusterClickRef.current = onClusterClick;
+
+  const clusterClickHandledRef = useRef(false);
 
   const scheduleHudUpdate = useCallback(() => {
     if (hudRafRef.current !== null || typeof window === "undefined") return;
@@ -538,6 +574,11 @@ export const AtlasMap = memo(function AtlasMap({
               setDrawHover(null);
               onAoiDrawnRef.current?.(drawn);
             }
+            return;
+          }
+
+          if (clusterClickHandledRef.current) {
+            clusterClickHandledRef.current = false;
             return;
           }
 
@@ -768,7 +809,8 @@ export const AtlasMap = memo(function AtlasMap({
       typeof window !== "undefined"
         ? window.location.origin
         : "http://127.0.0.1:3000";
-    const template = `${origin}${API_BASE}/api/v1/tiles/${encodeURIComponent(sceneId)}/${layer}/{z}/{x}/{y}.png`;
+    const useSp = superpixelActive && (layer === "stress" || layer === "ndvi");
+    const template = `${origin}${API_BASE}/api/v1/tiles/${encodeURIComponent(sceneId)}/${layer}/{z}/{x}/{y}.png${useSp ? "?superpixel=1" : ""}`;
 
     map.addSource(sourceId, {
       type: "raster",
@@ -815,7 +857,28 @@ export const AtlasMap = memo(function AtlasMap({
     }
     // Opacity updates are handled cleanly in the dedicated effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapReady, sceneId, tileMetadata, layer, viewport]);
+  }, [mapReady, sceneId, tileMetadata, layer, viewport, superpixelActive]);
+
+  // Lazily fetch real SLIC superpixel segmentation stats when toggled on
+  useEffect(() => {
+    if (!superpixelActive || !sceneId || !tileMetadata || tileMetadata.scene_id !== sceneId) {
+      setSpStats(null);
+      return;
+    }
+    const controller = new AbortController();
+    void getSuperpixelStats(sceneId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setSpStats(res);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSpStats(null);
+        }
+      });
+    return () => controller.abort();
+  }, [superpixelActive, sceneId, tileMetadata]);
 
   // Smoothly update scientific overlay opacity without rebuilding tile source
   useEffect(() => {
@@ -894,6 +957,146 @@ export const AtlasMap = memo(function AtlasMap({
       beforeLayer,
     );
   }, [mapReady, showCloudMask, layer, sceneId, tileMetadata]);
+
+  // Interactive numbered ML field cluster pins on the map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (
+      !map ||
+      !mapReady ||
+      typeof map.getSource !== "function" ||
+      typeof map.addSource !== "function"
+    ) {
+      return;
+    }
+
+    const srcId = "atlas-clusters-source";
+    const circleId = "atlas-clusters-circle-layer";
+    const labelId = "atlas-clusters-label-layer";
+
+    const clusterRiskColor = (risk: FieldClusterZone["risk_level"]): string => {
+      switch (risk) {
+        case "low":
+          return "#2E7D32";
+        case "watch":
+          return "#D6A600";
+        case "elevated":
+          return "#DD751E";
+        case "critical":
+          return "#B83232";
+      }
+    };
+
+    const list = clusters ?? [];
+    if (list.length === 0) {
+      if (map.getLayer(labelId)) map.removeLayer(labelId);
+      if (map.getLayer(circleId)) map.removeLayer(circleId);
+      if (map.getSource(srcId)) map.removeSource(srcId);
+      return;
+    }
+
+    const geojson = {
+      type: "FeatureCollection" as const,
+      features: list.map((c) => ({
+        type: "Feature" as const,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [c.centroid_lon, c.centroid_lat],
+        },
+        properties: {
+          zone_id: c.zone_id,
+          rank: String(c.rank),
+          label: c.cluster_label,
+          risk_level: c.risk_level,
+          color: clusterRiskColor(c.risk_level),
+        },
+      })),
+    };
+
+    const existing = map.getSource(srcId) as
+      | { setData?: (d: typeof geojson) => void }
+      | undefined;
+    if (existing && typeof existing.setData === "function") {
+      existing.setData(geojson);
+    } else {
+      map.addSource(srcId, { type: "geojson", data: geojson });
+    }
+
+    if (!map.getLayer(circleId)) {
+      map.addLayer({
+        id: circleId,
+        type: "circle",
+        source: srcId,
+        paint: {
+          "circle-radius": 11,
+          "circle-color": ["get", "color"],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#FFFFFF",
+          "circle-opacity": 0.94,
+        },
+      });
+    }
+
+    if (!map.getLayer(labelId)) {
+      map.addLayer({
+        id: labelId,
+        type: "symbol",
+        source: srcId,
+        layout: {
+          "text-field": ["concat", "#", ["get", "rank"]],
+          "text-size": 10,
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        },
+        paint: {
+          "text-color": "#FFFFFF",
+        },
+      });
+    }
+
+    if (typeof map.on !== "function" || typeof map.off !== "function") {
+      return;
+    }
+
+    const handleClusterClick = (ev: {
+      features?: Array<{ properties?: Record<string, unknown> }>;
+    }) => {
+      if (drawAoiModeRef.current) return;
+      const zoneId = ev.features?.[0]?.properties?.zone_id;
+      if (typeof zoneId !== "string") return;
+      const match = clustersRef.current?.find((c) => c.zone_id === zoneId);
+      if (!match) return;
+      clusterClickHandledRef.current = true;
+      window.setTimeout(() => {
+        clusterClickHandledRef.current = false;
+      }, 0);
+      onClusterClickRef.current?.(match);
+    };
+
+    const handleMouseEnter = () => {
+      if (drawAoiModeRef.current) return;
+      const canvas =
+        typeof map.getCanvas === "function" ? map.getCanvas() : null;
+      if (canvas) canvas.style.cursor = "pointer";
+    };
+
+    const handleMouseLeave = () => {
+      if (drawAoiModeRef.current) return;
+      const canvas =
+        typeof map.getCanvas === "function" ? map.getCanvas() : null;
+      if (canvas) canvas.style.cursor = "";
+    };
+
+    map.on("click", circleId, handleClusterClick);
+    map.on("mouseenter", circleId, handleMouseEnter);
+    map.on("mouseleave", circleId, handleMouseLeave);
+
+    return () => {
+      map.off("click", circleId, handleClusterClick);
+      map.off("mouseenter", circleId, handleMouseEnter);
+      map.off("mouseleave", circleId, handleMouseLeave);
+    };
+  }, [mapReady, clusters]);
 
   // Update GeoJSON overlays (AOI, footprint, draw preview, user location, selected pixel + pulse rings)
   useEffect(() => {
@@ -1702,6 +1905,29 @@ export const AtlasMap = memo(function AtlasMap({
 
           {sceneId && tileMetadata && (
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={superpixelActive}
+                onClick={handleToggleSuperpixel}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  superpixelActive
+                    ? "border-atlas-primary bg-atlas-primary text-white shadow-sm"
+                    : "border-atlas-border bg-white text-atlas-muted hover:border-atlas-primary/50 hover:text-atlas-primary"
+                }`}
+                title="Apply SLIC superpixel segmentation to group noisy pixels into smooth classified field zones (raw pixel inspection stays exact)"
+              >
+                <span>
+                  {superpixelActive ? "Superpixels: On" : "Superpixels: Off"}
+                </span>
+              </button>
+              {superpixelActive && spStats && spStats.superpixel_count > 0 && (
+                <span
+                  className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[10px] font-medium text-atlas-primary"
+                  title={`${spStats.algorithm} (step ${spStats.step_px}px, ~${spStats.mean_pixels_per_superpixel} px/segment)`}
+                >
+                  {spStats.superpixel_count.toLocaleString()} zones
+                </span>
+              )}
               <button
                 type="button"
                 aria-pressed={showCloudMask}
