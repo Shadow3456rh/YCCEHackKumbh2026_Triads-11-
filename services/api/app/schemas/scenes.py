@@ -157,6 +157,12 @@ class AssetReference(BaseModel):
     native_resolution_m: float | None = None
     local_path: str | None = None
     present: bool = False
+    sha256: str | None = None
+    size_bytes: int | None = None
+    nodata: float | int | None = None
+    width: int | None = None
+    height: int | None = None
+    crs: str | None = None
 
 
 class SceneRecord(BaseModel):
@@ -184,6 +190,9 @@ class SceneRecord(BaseModel):
     manifest_path: str | None = None
     status: SceneAvailabilityStatus = "discovered"
     quality_warnings: list[str] = Field(default_factory=list)
+    is_derived_crop: bool = False
+    provenance_source: str | None = None
+    scale_offset: dict[str, dict[str, float]] = Field(default_factory=dict)
     pipeline_version: str
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -28,12 +28,18 @@ def search_scenes(payload: SceneSearchRequest, request: Request) -> SceneSearchR
 def list_scenes(
     request: Request,
     sensor: Annotated[SensorType | None, Query()] = None,
+    acquisition_mode: Annotated[Literal["live", "local"] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SceneListResponse:
     """List discovered and ingested scenes persisted in the local registry."""
     registry = request.app.state.registry
-    items, total = registry.list_scenes(sensor=sensor, limit=limit, offset=offset)
+    items, total = registry.list_scenes(
+        sensor=sensor,
+        acquisition_mode=acquisition_mode,
+        limit=limit,
+        offset=offset,
+    )
     return SceneListResponse(items=items, total=total)
 
 

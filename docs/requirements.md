@@ -9,7 +9,7 @@ This matrix maps the HackKumbh 2026 SDG-01 requirements (derived from `README.md
 | Pure software monorepo (`apps/web`, `services/api`, `engines/spectral-rs`, `datasets/` excluded) | `docs/architecture.md`, `prompts/00` | Phase 00 | Implemented |
 | Direct `/` Overview, 4 nav routes, Scientific Atlas palette/fonts, backend `/healthz` | `docs/design-system.md`, `prompts/00` | Phase 00 | Implemented (shell + honest empty states) |
 | Live NASA EMIT L2A (`C2408750690-LPCLOUD`) & Sentinel-2 L2A (`sentinel-2-l2a`) catalog search & fetch | `AGENTS.md`, `prompts/01` | Phase 01 | Implemented |
-| Safe local `.nc` / COG dataset import converging on canonical registry | `AGENTS.md`, `prompts/02` | Phase 02 | Pending |
+| Safe local `.nc` / COG dataset import converging on canonical registry | `AGENTS.md`, `prompts/02` | Phase 02 | Implemented |
 | Geolocation, GLT/CRS/affine alignment, scale/offset, NoData, nearest categorical masks | `AGENTS.md`, `prompts/03` | Phase 03 | Pending |
 | Quality-aware spectral physics (NDVI, NDRE, NDMI, SAM) & confounder rejection | `AGENTS.md`, `prompts/04` | Phase 04 | Pending |
 | Same-sensor multi-date temporal analysis & historical baseline comparison | `AGENTS.md`, `prompts/05` | Phase 05 | Pending |

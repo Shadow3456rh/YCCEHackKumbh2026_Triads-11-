@@ -14,6 +14,7 @@ from app.config import Settings, get_settings
 from app.jobs.manager import JobManager
 from app.providers.base import AcquisitionProvider
 from app.providers.emit import EmitProvider
+from app.providers.local import LocalDatasetProvider
 from app.providers.sentinel2 import Sentinel2Provider
 from app.registry.store import RegistryStore
 from app.schemas.health import HealthResponse, ReadinessResponse, SourceStatus
@@ -40,6 +41,7 @@ def create_app(
         "sentinel2": Sentinel2Provider(cfg),
         "emit": EmitProvider(cfg),
     }
+    local_provider = LocalDatasetProvider(cfg)
     job_manager = JobManager(registry=registry, providers=providers, settings=cfg)
 
     app = FastAPI(
@@ -50,6 +52,7 @@ def create_app(
     app.state.settings = cfg
     app.state.registry = registry
     app.state.providers = providers
+    app.state.local_provider = local_provider
     app.state.job_manager = job_manager
 
     app.add_middleware(
@@ -102,18 +105,22 @@ def create_app(
 
     @app.get("/readyz", response_model=ReadinessResponse, tags=["system"])
     def readyz() -> ReadinessResponse:
-        """Report honest local storage and registered scene counts."""
+        """Report honest local storage and registered/local-ready scene counts."""
         data_exists = cfg.data_dir.exists()
         scene_count = registry.count_scenes() if data_exists else 0
+        local_ready_count = registry.count_local_ready_scenes() if data_exists else 0
         if not data_exists:
             status = "degraded"
             detail = "Configured DATA_DIR does not exist on disk."
         elif scene_count > 0:
             status = "ready"
-            detail = f"{scene_count} scene(s) registered in local catalog."
+            detail = (
+                f"{scene_count} scene(s) in registry "
+                f"({local_ready_count} locally cached/imported)."
+            )
         else:
             status = "ready_empty"
-            detail = "Data directory present; 0 scenes discovered or ingested yet."
+            detail = "Data directory present; 0 scenes discovered or imported yet."
         return ReadinessResponse(
             status=status,
             data_dir_exists=data_exists,

@@ -1,0 +1,12 @@
+{
+  "_comment": "SCHEMA EXAMPLE ONLY — replace source_item_id, acquired_at, and NetCDF filenames with genuine NASA EMIT L2A granule assets.",
+  "sensor": "emit",
+  "collection_id": "C2408750690-LPCLOUD",
+  "source_item_id": "EXAMPLE_EMIT_L2A_RFL_001_YYYYMMDDTHHMMSS",
+  "product": "EMITL2ARFL",
+  "version": "001",
+  "acquired_at": "2023-01-27T08:51:28Z",
+  "reflectance_file": "EMIT_L2A_RFL_001.nc",
+  "mask_file": "EMIT_L2A_MASK_001.nc",
+  "is_derived_crop": false
+}

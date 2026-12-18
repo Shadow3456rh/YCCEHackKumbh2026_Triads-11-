@@ -23,13 +23,15 @@ class Settings(BaseSettings):
 
     app_name: str = "SpectraEarth API"
     app_version: str = "0.1.0"
-    pipeline_version: str = "0.1.1-ingestion"
+    pipeline_version: str = "0.1.2-local-import"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     api_cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
     data_dir: Path = _DEFAULT_DATA_DIR
+    local_import_roots: Annotated[list[Path], NoDecode] = Field(default_factory=list)
+    max_upload_bytes: int = 100 * 1024 * 1024
     refresh_interval_seconds: int = 3600
     max_aoi_bbox_span_deg: float = 5.0
     max_search_window_days: int = 730
@@ -55,6 +57,32 @@ class Settings(BaseSettings):
         if not raw.is_absolute():
             return (_REPO_ROOT / "services" / "api" / raw).resolve()
         return raw.resolve()
+
+    @field_validator("local_import_roots", mode="before")
+    @classmethod
+    def _parse_local_import_roots(cls, value: object) -> list[Path]:
+        if isinstance(value, str):
+            raw_items = [item.strip() for item in value.split(",") if item.strip()]
+        elif isinstance(value, list):
+            raw_items = [str(item).strip() for item in value if str(item).strip()]
+        else:
+            return []
+        resolved: list[Path] = []
+        for item in raw_items:
+            p = Path(item)
+            if not p.is_absolute():
+                p = (_REPO_ROOT / "services" / "api" / p).resolve()
+            else:
+                p = p.resolve()
+            resolved.append(p)
+        return resolved
+
+    def effective_import_roots(self) -> list[Path]:
+        """Return allowlisted roots for local dataset imports."""
+        roots = list(self.local_import_roots)
+        if self.data_dir not in roots:
+            roots.insert(0, self.data_dir)
+        return roots
 
     def credentials_configured(self) -> dict[str, bool]:
         """Return boolean credential presence only; never expose secret values."""

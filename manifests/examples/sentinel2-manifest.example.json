@@ -1,0 +1,29 @@
+{
+  "_comment": "SCHEMA EXAMPLE ONLY — replace source_item_id, acquired_at, crs, and relative GeoTIFF filenames with genuine Sentinel-2 L2A dataset metadata.",
+  "sensor": "sentinel2",
+  "collection_id": "sentinel-2-l2a",
+  "source_item_id": "EXAMPLE_S2A_MSIL2A_YYYYMMDDTHHMMSS_RXXX_TXXXXX",
+  "product": "S2MSI2A",
+  "version": "05.11",
+  "acquired_at": "2026-01-15T05:20:49Z",
+  "crs": "EPSG:32644",
+  "scale": 0.0001,
+  "offset": -0.1,
+  "nodata": 0,
+  "is_derived_crop": false,
+  "bands": {
+    "B01": "B01.tif",
+    "B02": "B02.tif",
+    "B03": "B03.tif",
+    "B04": "B04.tif",
+    "B05": "B05.tif",
+    "B06": "B06.tif",
+    "B07": "B07.tif",
+    "B08": "B08.tif",
+    "B8A": "B8A.tif",
+    "B09": "B09.tif",
+    "B11": "B11.tif",
+    "B12": "B12.tif",
+    "SCL": "SCL.tif"
+  }
+}

@@ -26,7 +26,7 @@ def test_healthz_returns_honest_phase01_status(tmp_path: Path) -> None:
 
     assert payload["status"] == "ok"
     assert payload["service"] == "SpectraEarth API"
-    assert payload["pipeline_version"] == "0.1.1-ingestion"
+    assert payload["pipeline_version"] == "0.1.2-local-import"
     assert payload["data_dir_exists"] is True
     assert payload["uptime_seconds"] >= 0.0
     assert payload["credentials_configured"] == {
@@ -79,4 +79,4 @@ def test_api_v1_status_endpoint(tmp_path: Path) -> None:
     response = client.get("/api/v1/status")
     assert response.status_code == 200
     assert response.json()["api_version"] == "v1"
-    assert response.json()["phase"] == "01-live-ingestion"
+    assert response.json()["phase"] == "02-local-dataset"

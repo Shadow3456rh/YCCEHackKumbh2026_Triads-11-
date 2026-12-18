@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from app.schemas.jobs import JobState, JobStatus, JobType
 from app.schemas.scenes import SceneRecord, SensorType
@@ -162,34 +163,34 @@ class RegistryStore:
         self,
         *,
         sensor: SensorType | None = None,
+        acquisition_mode: Literal["live", "local"] | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[SceneRecord], int]:
         with self._lock:
+            clauses: list[str] = []
+            params: list[object] = []
             if sensor is not None:
-                total_row = self._conn.execute(
-                    "SELECT COUNT(*) AS cnt FROM scenes WHERE sensor = ?",
-                    (sensor,),
-                ).fetchone()
-                rows = self._conn.execute(
-                    """
-                    SELECT record_json FROM scenes
-                    WHERE sensor = ?
-                    ORDER BY acquired_at DESC
-                    LIMIT ? OFFSET ?
-                    """,
-                    (sensor, limit, offset),
-                ).fetchall()
-            else:
-                total_row = self._conn.execute("SELECT COUNT(*) AS cnt FROM scenes").fetchone()
-                rows = self._conn.execute(
-                    """
-                    SELECT record_json FROM scenes
-                    ORDER BY acquired_at DESC
-                    LIMIT ? OFFSET ?
-                    """,
-                    (limit, offset),
-                ).fetchall()
+                clauses.append("sensor = ?")
+                params.append(sensor)
+            if acquisition_mode is not None:
+                clauses.append("json_extract(record_json, '$.acquisition_mode') = ?")
+                params.append(acquisition_mode)
+
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            total_row = self._conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM scenes {where_sql}",
+                tuple(params),
+            ).fetchone()
+            rows = self._conn.execute(
+                f"""
+                SELECT record_json FROM scenes
+                {where_sql}
+                ORDER BY acquired_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (*params, limit, offset),
+            ).fetchall()
             total = int(total_row["cnt"]) if total_row else 0
             items = [SceneRecord.model_validate_json(r["record_json"]) for r in rows]
             return items, total
@@ -197,6 +198,17 @@ class RegistryStore:
     def count_scenes(self) -> int:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) AS cnt FROM scenes").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def count_local_ready_scenes(self) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM scenes
+                WHERE status IN ('fetched_raw', 'partial_coverage')
+                  AND json_array_length(json_extract(record_json, '$.local_artifact_ids')) > 0
+                """
+            ).fetchone()
             return int(row["cnt"]) if row else 0
 
     def _row_to_job(self, row: sqlite3.Row) -> JobStatus:
