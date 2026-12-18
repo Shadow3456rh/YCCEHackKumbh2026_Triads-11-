@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { MapCompareView } from "@/components/maps/MapCompareView";
 import { MapLegend } from "@/components/maps/MapLegend";
@@ -25,6 +26,8 @@ import type {
 import {
   formatSceneAge,
   formatSceneShortId,
+  sceneStatusTag,
+  sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
 import { useAtlas } from "@/lib/state/atlas-context";
@@ -61,12 +64,13 @@ export function DataExplorerView() {
   const [maxLon, setMaxLon] = useState<string>(defaultBbox[2].toString());
   const [maxLat, setMaxLat] = useState<string>(defaultBbox[3].toString());
   const [searchSensor, setSearchSensor] = useState<SearchSensorFilter>("all");
-  const [startDate, setStartDate] = useState<string>("2026-01-01");
-  const [endDate, setEndDate] = useState<string>("2026-01-31");
+  const [startDate, setStartDate] = useState<string>("2025-11-01");
+  const [endDate, setEndDate] = useState<string>("2026-12-31");
   const [maxCloud, setMaxCloud] = useState<string>("40");
 
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [fetchingItemId, setFetchingItemId] = useState<string | null>(null);
   const [discoveredItems, setDiscoveredItems] = useState<SceneRecord[]>([]);
   const [providerStatuses, setProviderStatuses] = useState<
     ProviderSearchStatus[]
@@ -82,9 +86,10 @@ export function DataExplorerView() {
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
 
-  // Scene preparation state
+  // Scene preparation & map AOI draw state
   const [preparingSceneId, setPreparingSceneId] = useState<string | null>(null);
   const [prepareError, setPrepareError] = useState<string | null>(null);
+  const [drawAoiMode, setDrawAoiMode] = useState<boolean>(false);
 
   useEffect(() => {
     setTab(mode);
@@ -109,19 +114,14 @@ export function DataExplorerView() {
     setMode(nextTab);
   };
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!parsedBbox) {
-      setSearchError("Enter valid numeric WGS84 bounding coordinates.");
-      return;
-    }
+  const runSearch = async (bbox: [number, number, number, number]) => {
     setSearching(true);
     setSearchError(null);
     try {
       const cloudVal = maxCloud.trim() ? Number(maxCloud) : null;
       const result = await searchScenes({
         sensor: searchSensor,
-        aoi: { bbox: parsedBbox },
+        aoi: { bbox },
         start_date: startDate,
         end_date: endDate,
         max_cloud_cover:
@@ -137,6 +137,27 @@ export function DataExplorerView() {
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parsedBbox) {
+      setSearchError("Enter valid numeric WGS84 bounding coordinates.");
+      return;
+    }
+    await runSearch(parsedBbox);
+  };
+
+  const handleToggleDrawAoi = () => {
+    setDrawAoiMode((prev) => {
+      const next = !prev;
+      if (next) {
+        selectScene(null);
+        setTab("live");
+        setMode("live");
+      }
+      return next;
+    });
   };
 
   const handleRefreshCatalog = async () => {
@@ -169,8 +190,9 @@ export function DataExplorerView() {
     }
   };
 
-  const handleFetchScene = async (item: SceneRecord) => {
+  const handleFetchAndAnalyze = async (item: SceneRecord) => {
     if (!parsedBbox) return;
+    setFetchingItemId(item.source_item_id);
     setSearchError(null);
     try {
       let job = await startFetchJob({
@@ -181,23 +203,48 @@ export function DataExplorerView() {
       });
       setActiveJob(job);
 
-      for (let attempt = 0; attempt < 20; attempt++) {
-        if (job.state === "ready" || job.state === "error" || job.state === "no-new-data") {
+      for (let attempt = 0; attempt < 90; attempt++) {
+        if (
+          job.state === "ready" ||
+          job.state === "error" ||
+          job.state === "no-new-data"
+        ) {
           break;
         }
-        await new Promise((r) => setTimeout(r, 800));
+        await new Promise((r) => setTimeout(r, 1200));
         job = await getJobStatus(job.job_id);
         setActiveJob(job);
       }
 
+      if (job.state === "error") {
+        setSearchError(job.message || "Fetch job failed.");
+        return;
+      }
+
       if (job.state === "ready" && job.scene_id) {
+        setActiveJob({
+          ...job,
+          state: "running",
+          message: `Downloaded raw bands for ${job.scene_id}; normalizing reflectance cube…`,
+        });
+        await prepareScene(job.scene_id, {});
         await refreshScenes();
         selectScene(job.scene_id);
+        reloadRuntimeSceneData();
+        setActiveJob({
+          ...job,
+          state: "ready",
+          message: `Prepared ${job.scene_id} for live pixel inspection and map tiles.`,
+        });
       }
     } catch (err) {
       setSearchError(
-        err instanceof Error ? err.message : "Failed to start fetch job",
+        err instanceof Error
+          ? err.message
+          : "Failed to fetch and prepare scene",
       );
+    } finally {
+      setFetchingItemId(null);
     }
   };
 
@@ -276,6 +323,7 @@ export function DataExplorerView() {
     setPrepareError(null);
     try {
       await prepareScene(sceneId, {});
+      await refreshScenes();
       selectScene(sceneId);
       reloadRuntimeSceneData();
       if (openMicroscope) {
@@ -294,9 +342,7 @@ export function DataExplorerView() {
     }
   };
 
-  const sortedScenes = [...scenes].sort((a, b) =>
-    b.acquired_at.localeCompare(a.acquired_at),
-  );
+  const sortedScenes = sortScenesForUi(scenes);
 
   return (
     <div className="space-y-4">
@@ -397,7 +443,7 @@ export function DataExplorerView() {
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-atlas-muted">Max Cloud % (hint)</span>
+                    <span className="text-atlas-muted">Max Cloud %</span>
                     <input
                       type="number"
                       min={0}
@@ -437,6 +483,18 @@ export function DataExplorerView() {
                     className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
                   >
                     {searching ? "Searching…" : "Search Live Catalog"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleDrawAoi}
+                    aria-pressed={drawAoiMode}
+                    className={`inline-flex items-center justify-center rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                      drawAoiMode
+                        ? "border-atlas-primary bg-atlas-primary/10 text-atlas-primary"
+                        : "border-atlas-border bg-atlas-surface text-atlas-text hover:border-atlas-primary/50"
+                    }`}
+                  >
+                    {drawAoiMode ? "Cancel Draw AOI" : "Draw AOI on Map"}
                   </button>
                   <button
                     type="button"
@@ -516,10 +574,13 @@ export function DataExplorerView() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => void handleFetchScene(item)}
-                            className="shrink-0 rounded-md border border-atlas-primary px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
+                            disabled={fetchingItemId !== null}
+                            onClick={() => void handleFetchAndAnalyze(item)}
+                            className="shrink-0 rounded-md border border-atlas-primary px-2.5 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5 disabled:opacity-50"
                           >
-                            Fetch AOI
+                            {fetchingItemId === item.source_item_id
+                              ? "Fetching & Preparing…"
+                              : "Fetch & Analyze"}
                           </button>
                         </div>
                       </li>
@@ -533,7 +594,7 @@ export function DataExplorerView() {
               <form onSubmit={(e) => void handleLocalImport(e)} className="space-y-2.5">
                 <label className="block space-y-1">
                   <span className="font-medium text-atlas-text">
-                    Allowlisted Dataset Path or Manifest JSON
+                    Local Path or Manifest JSON
                   </span>
                   <input
                     type="text"
@@ -574,7 +635,7 @@ export function DataExplorerView() {
               >
                 <label className="block space-y-1">
                   <span className="font-medium text-atlas-text">
-                    Or Upload Dataset Files (NetCDF / COG + Manifest)
+                    Upload Files (.nc / COG + Manifest)
                   </span>
                   <input
                     type="file"
@@ -634,7 +695,7 @@ export function DataExplorerView() {
 
             {sortedScenes.length === 0 ? (
               <p className="text-xs text-atlas-muted">
-                No scenes in registry yet. Search live catalogs or import a local
+                No scenes registered yet. Search live catalogs or import a local
                 dataset above.
               </p>
             ) : (
@@ -656,10 +717,9 @@ export function DataExplorerView() {
                             {formatSceneShortId(scene.scene_id)}
                           </p>
                           <p className="mt-0.5 text-[11px] text-atlas-muted">
-                            {scene.acquired_at.slice(0, 10)} UTC (
+                            {sceneStatusTag(scene)} · {scene.acquired_at.slice(0, 10)} UTC (
                             {formatSceneAge(scene.acquired_at)}) ·{" "}
-                            {scene.sensor.toUpperCase()} · {scene.acquisition_mode}{" "}
-                            · {scene.status}
+                            {scene.sensor.toUpperCase()} · {scene.acquisition_mode}
                           </p>
                         </div>
                       </div>
@@ -676,25 +736,44 @@ export function DataExplorerView() {
                         >
                           {isSelected ? "Selected" : "Select"}
                         </button>
+                        {(scene.status === "fetched_raw" ||
+                          scene.status === "partial_coverage") && (
+                          <button
+                            type="button"
+                            disabled={preparingSceneId === scene.scene_id}
+                            onClick={() => void handlePrepare(scene.scene_id, false)}
+                            className="rounded-md border border-atlas-border bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
+                          >
+                            {preparingSceneId === scene.scene_id
+                              ? "Normalizing…"
+                              : scene.is_prepared
+                                ? "Re-prepare"
+                                : "Prepare Cube"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={preparingSceneId === scene.scene_id}
-                          onClick={() => void handlePrepare(scene.scene_id, false)}
-                          className="rounded-md border border-atlas-border bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
-                        >
-                          {preparingSceneId === scene.scene_id
-                            ? "Normalizing…"
-                            : "Prepare Cube"}
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => {
+                            if (
+                              !scene.is_prepared &&
+                              (scene.status === "fetched_raw" ||
+                                scene.status === "partial_coverage")
+                            ) {
+                              void handlePrepare(scene.scene_id, true);
+                              return;
+                            }
                             selectScene(scene.scene_id);
                             router.push("/microscope");
                           }}
-                          className="rounded-md border border-atlas-primary/40 bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
+                          className="rounded-md border border-atlas-primary/40 bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5 disabled:opacity-60"
                         >
-                          Inspect in Microscope
+                          {scene.is_prepared
+                            ? "Inspect in Microscope"
+                            : scene.status === "fetched_raw" ||
+                                scene.status === "partial_coverage"
+                              ? "Prepare & Inspect"
+                              : "Open Scene"}
                         </button>
                       </div>
                     </li>
@@ -713,12 +792,12 @@ export function DataExplorerView() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Footprints &amp; Synchronized Comparison
+                Map Preview &amp; Comparison
               </h2>
               <p className="text-xs text-atlas-muted">
                 {selectedScene
                   ? `${selectedScene.scene_id} · ${selectedScene.acquired_at.slice(0, 10)} UTC`
-                  : "Select any registered scene to preview georeferenced RGB, Stress, Quality, and NDVI layers."}
+                  : "Select a scene to view RGB, Stress, Quality, and NDVI layers."}
               </p>
             </div>
 
@@ -750,8 +829,9 @@ export function DataExplorerView() {
 
           {tileMetadataError && selectedSceneId && (
             <StatusBanner
-              title="Cube normalization required for map tiles"
+              title="Scene not prepared"
               detail={tileMetadataError}
+              action={<SceneRecoveryActions />}
             />
           )}
 
@@ -763,6 +843,18 @@ export function DataExplorerView() {
             aoiBbox={parsedBbox}
             selectedPixel={selectedPixel}
             onPixelClick={(lon, lat) => setSelectedPixel({ lon, lat })}
+            drawAoiMode={drawAoiMode}
+            onToggleDrawAoi={handleToggleDrawAoi}
+            onAoiDrawn={(bbox) => {
+              setMinLon(bbox[0].toString());
+              setMinLat(bbox[1].toString());
+              setMaxLon(bbox[2].toString());
+              setMaxLat(bbox[3].toString());
+              setDrawAoiMode(false);
+              setTab("live");
+              setMode("live");
+              void runSearch(bbox);
+            }}
           />
 
           <MapLegend layer={activeLayer} metadata={tileMetadata} />

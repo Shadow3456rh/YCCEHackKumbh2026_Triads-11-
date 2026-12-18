@@ -193,6 +193,7 @@ class SceneRecord(BaseModel):
     is_derived_crop: bool = False
     provenance_source: str | None = None
     scale_offset: dict[str, dict[str, float]] = Field(default_factory=dict)
+    is_prepared: bool = False
     pipeline_version: str
 
 

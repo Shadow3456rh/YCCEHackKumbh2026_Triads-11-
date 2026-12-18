@@ -61,6 +61,7 @@ export interface SceneRecord {
   is_derived_crop: boolean;
   provenance_source: string | null;
   scale_offset: Record<string, Record<string, number>>;
+  is_prepared?: boolean;
   pipeline_version: string;
 }
 

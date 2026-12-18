@@ -47,8 +47,7 @@ export function MapLegend({ layer, metadata }: MapLegendProps) {
         </ul>
       ) : (
         <p className="mt-1.5 text-[11px] text-atlas-muted">
-          Select a prepared scene to display layer color classes and provenance.
-          Environmental severity colors appear exclusively on stress data.
+          Select a prepared scene to view legend.
         </p>
       )}
     </div>

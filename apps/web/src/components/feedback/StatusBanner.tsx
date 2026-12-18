@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AlertCircle, Info, Loader2 } from "lucide-react";
 
 interface StatusBannerProps {
@@ -5,6 +6,7 @@ interface StatusBannerProps {
   title: string;
   detail?: string | null;
   loading?: boolean;
+  action?: ReactNode;
 }
 
 /**
@@ -16,6 +18,7 @@ export function StatusBanner({
   title,
   detail,
   loading = false,
+  action,
 }: StatusBannerProps) {
   const borderClass =
     tone === "accent"
@@ -43,9 +46,10 @@ export function StatusBanner({
           aria-hidden="true"
         />
       )}
-      <div className="min-w-0 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-1">
         <p className="font-medium text-atlas-text">{title}</p>
-        {detail && <p className="text-atlas-muted">{detail}</p>}
+        {detail && <p className="break-words text-atlas-muted">{detail}</p>}
+        {action && <div className="flex flex-wrap gap-2 pt-1">{action}</div>}
       </div>
     </div>
   );

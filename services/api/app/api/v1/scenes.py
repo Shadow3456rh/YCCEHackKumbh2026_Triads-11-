@@ -36,13 +36,26 @@ def list_scenes(
 ) -> SceneListResponse:
     """List discovered and ingested scenes persisted in the local registry."""
     registry = request.app.state.registry
+    cube_store = request.app.state.cube_store
+    settings = request.app.state.settings
     items, total = registry.list_scenes(
         sensor=sensor,
         acquisition_mode=acquisition_mode,
         limit=limit,
         offset=offset,
     )
-    return SceneListResponse(items=items, total=total)
+    enriched: list[SceneRecord] = []
+    for item in items:
+        prepared = (
+            cube_store.load_metadata(
+                item.sensor,
+                item.scene_id,
+                settings.pipeline_version,
+            )
+            is not None
+        )
+        enriched.append(item.model_copy(update={"is_prepared": prepared}))
+    return SceneListResponse(items=enriched, total=total)
 
 
 @router.post("/{scene_id:path}/prepare", response_model=NormalizedCubeMetadata)
@@ -68,7 +81,17 @@ def prepare_scene(
 def get_scene(scene_id: str, request: Request) -> SceneRecord:
     """Fetch canonical metadata and provenance for a registered scene."""
     registry = request.app.state.registry
+    cube_store = request.app.state.cube_store
+    settings = request.app.state.settings
     record = registry.get_scene(scene_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Scene '{scene_id}' not found in registry.")
-    return record
+    prepared = (
+        cube_store.load_metadata(
+            record.sensor,
+            record.scene_id,
+            settings.pipeline_version,
+        )
+        is not None
+    )
+    return record.model_copy(update={"is_prepared": prepared})

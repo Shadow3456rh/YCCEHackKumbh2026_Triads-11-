@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
 import {
   formatSceneAge,
-  formatSceneShortId,
+  formatSceneOptionLabel,
+  sceneStatusTag,
   SEVERITY_COLORS,
   severityLabel,
+  sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
 import { useAtlas } from "@/lib/state/atlas-context";
@@ -38,15 +41,6 @@ export function OverviewDashboard() {
     health,
   } = useAtlas();
 
-  const backendVersion = health?.data?.pipeline_version ?? "—";
-  const lastCheck = health?.checkedAt
-    ? new Date(health.checkedAt).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    : "—";
-
   const metrics = [
     {
       id: "analyzed-area",
@@ -54,8 +48,8 @@ export function OverviewDashboard() {
       value: summary ? summary.analyzed_area_ha.toFixed(1) : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? `${summary.eligible_pixels.toLocaleString()} / ${summary.total_pixels.toLocaleString()} eligible pixels (${summary.analysis_resolution_m} m grid)`
-        : "No scene analyzed yet",
+        ? `${summary.eligible_pixels.toLocaleString()} / ${summary.total_pixels.toLocaleString()} crop pixels (${summary.analysis_resolution_m} m)`
+        : "Select a prepared scene",
     },
     {
       id: "stress-area",
@@ -65,8 +59,8 @@ export function OverviewDashboard() {
         : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? "Mild + Moderate + Severe agricultural stress"
-        : "Awaiting prepared spectral scene",
+        ? "Mild, moderate & severe stress"
+        : "Select a prepared scene",
     },
     {
       id: "severe-area",
@@ -74,8 +68,8 @@ export function OverviewDashboard() {
       value: summary ? summary.severe_stress_area_ha.toFixed(1) : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? `Baseline single-band flagged ${summary.naive_baseline_flagged_pixels.toLocaleString()} px`
-        : "Awaiting quality-masked classification",
+        ? `Single-band baseline: ${summary.naive_baseline_flagged_pixels.toLocaleString()} px`
+        : "Select a prepared scene",
     },
     {
       id: "usable-coverage",
@@ -83,14 +77,12 @@ export function OverviewDashboard() {
       value: summary ? summary.usable_coverage_pct.toFixed(1) : "Not analyzed",
       unit: "%",
       reason: summary
-        ? `${summary.valid_observation_pixels.toLocaleString()} / ${summary.total_pixels.toLocaleString()} valid (${summary.excluded_pixels.toLocaleString()} excluded)`
+        ? `${summary.valid_observation_pixels.toLocaleString()} valid · ${summary.excluded_pixels.toLocaleString()} masked`
         : "Cloud and mask denominator unavailable",
     },
   ];
 
-  const sortedScenes = [...scenes].sort((a, b) =>
-    b.acquired_at.localeCompare(a.acquired_at),
-  );
+  const sortedScenes = sortScenesForUi(scenes);
 
   const severityRows = summary
     ? [
@@ -166,8 +158,7 @@ export function OverviewDashboard() {
               <option value="">No scene selected ({scenes.length} ready/indexed)</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
-                  {scene.acquired_at.slice(0, 10)} · {scene.sensor.toUpperCase()} ·{" "}
-                  {formatSceneShortId(scene.scene_id)}
+                  {formatSceneOptionLabel(scene)}
                 </option>
               ))}
             </select>
@@ -180,19 +171,6 @@ export function OverviewDashboard() {
                 : selectedDate ?? "—"}
             </span>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-atlas-muted">
-          <span>
-            Pipeline:{" "}
-            <span className="tabular-mono text-atlas-text">
-              {backendVersion}
-            </span>
-          </span>
-          <span>
-            Last API check:{" "}
-            <span className="tabular-mono text-atlas-text">{lastCheck}</span>
-          </span>
         </div>
       </section>
 
@@ -241,8 +219,7 @@ export function OverviewDashboard() {
                 Observation Coverage &amp; Stress Map
               </h2>
               <p className="text-xs text-atlas-muted">
-                Click any covered pixel on the map to inspect its measured spectrum
-                in Spectral Microscope.
+                Click any pixel to inspect its spectrum.
               </p>
             </div>
 
@@ -276,6 +253,7 @@ export function OverviewDashboard() {
             <StatusBanner
               title="Scene tiles unavailable"
               detail={tileMetadataError}
+              action={<SceneRecoveryActions />}
             />
           ) : null}
 
@@ -335,8 +313,8 @@ export function OverviewDashboard() {
               </h2>
               <p className="mt-0.5 text-xs text-atlas-muted">
                 {summary
-                  ? `Computed on ${summary.total_pixels.toLocaleString()} grid cells (${summary.config_version}).`
-                  : "Severity breakdown populates once a normalized scene is selected."}
+                  ? `${summary.total_pixels.toLocaleString()} grid pixels`
+                  : "Select a prepared scene to view breakdown."}
               </p>
             </div>
 
@@ -405,11 +383,6 @@ export function OverviewDashboard() {
               </dl>
             )}
           </div>
-
-          <div className="mt-4 rounded-lg border border-atlas-border bg-atlas-bg/60 p-3 text-xs text-atlas-muted">
-            Green/yellow/orange/red colors are strictly reserved for computed
-            vegetation stress categories.
-          </div>
         </section>
       </div>
 
@@ -429,8 +402,7 @@ export function OverviewDashboard() {
 
         {sortedScenes.length === 0 ? (
           <p className="mt-2 text-sm text-atlas-muted">
-            No Sentinel-2 or EMIT acquisitions are selected or imported yet. Use
-            Data Explorer to search live catalogs or import a local dataset.
+            No scenes loaded. Use Data Explorer to search or import one.
           </p>
         ) : (
           <div className="mt-3 flex flex-wrap gap-2">
@@ -452,8 +424,8 @@ export function OverviewDashboard() {
                     {scene.acquired_at.slice(0, 10)} UTC
                   </span>
                   <span className="text-[11px] text-atlas-muted">
-                    {scene.sensor.toUpperCase()} · {scene.acquisition_mode} ·{" "}
-                    {scene.status}
+                    {scene.sensor.toUpperCase()} · {sceneStatusTag(scene)} ·{" "}
+                    {scene.acquisition_mode}
                   </span>
                 </button>
               );

@@ -1,4 +1,4 @@
-import type { TileLayerType } from "@/lib/api/types";
+import type { SceneRecord, TileLayerType } from "@/lib/api/types";
 
 export const TILE_LAYERS: Array<{ id: TileLayerType; label: string }> = [
   { id: "rgb", label: "True RGB" },
@@ -38,6 +38,34 @@ export function formatSceneShortId(sceneId: string): string {
   const idx = sceneId.indexOf(":");
   const raw = idx >= 0 ? sceneId.slice(idx + 1) : sceneId;
   return raw.length > 34 ? `${raw.slice(0, 32)}…` : raw;
+}
+
+export function sceneReadinessRank(scene: SceneRecord): number {
+  if (scene.is_prepared) return 0;
+  if (scene.status === "fetched_raw" || scene.status === "partial_coverage") {
+    return 1;
+  }
+  return 2;
+}
+
+export function sortScenesForUi(scenes: SceneRecord[]): SceneRecord[] {
+  return [...scenes].sort((a, b) => {
+    const rankDiff = sceneReadinessRank(a) - sceneReadinessRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return b.acquired_at.localeCompare(a.acquired_at);
+  });
+}
+
+export function sceneStatusTag(scene: SceneRecord): string {
+  if (scene.is_prepared) return "Ready";
+  if (scene.status === "fetched_raw" || scene.status === "partial_coverage") {
+    return "Raw - Prepare";
+  }
+  return "Catalog Only";
+}
+
+export function formatSceneOptionLabel(scene: SceneRecord): string {
+  return `[${sceneStatusTag(scene)}] ${scene.acquired_at.slice(0, 10)} · ${scene.sensor.toUpperCase()} · ${formatSceneShortId(scene.scene_id)}`;
 }
 
 export function formatSceneAge(acquiredIso: string): string {

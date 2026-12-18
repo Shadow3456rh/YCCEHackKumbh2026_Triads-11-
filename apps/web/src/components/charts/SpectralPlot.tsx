@@ -203,12 +203,10 @@ export const SpectralPlot = memo(function SpectralPlot({
         data-request-id={requestId}
         className="flex h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted"
       >
-        <p className="font-medium text-atlas-text">
-          No measured spectrum loaded
-        </p>
+        <p className="font-medium text-atlas-text">No spectrum loaded</p>
         <p className="mt-1 max-w-sm">
-          Click any covered coordinate on the map or enter Lon/Lat coordinates
-          to inspect calibrated band reflectance and quality flags.
+          Click a covered pixel or enter Lon/Lat to view calibrated band
+          reflectance.
         </p>
       </div>
     );
@@ -224,8 +222,8 @@ export const SpectralPlot = memo(function SpectralPlot({
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-medium text-atlas-text">
           {sensor === "sentinel2"
-            ? "Sentinel-2 L2A Discrete Band Reflectance (12 measured bands)"
-            : "NASA EMIT L2A Hyperspectral Reflectance"}
+            ? "Sentinel-2 L2A Reflectance (12 bands)"
+            : "NASA EMIT L2A Reflectance"}
         </span>
         <div className="flex items-center gap-3 text-atlas-muted">
           <span className="inline-flex items-center gap-1">
@@ -453,8 +451,8 @@ export const SpectralPlot = memo(function SpectralPlot({
         ) : (
           <span className="text-atlas-muted">
             {sensor === "sentinel2"
-              ? "Discrete 12-band S2 centers (no synthetic 285-band interpolation)."
-              : "Hover or focus points to inspect band quality flags."}
+              ? "12 measured Sentinel-2 bands"
+              : "Hover a point to inspect band quality."}
           </span>
         )}
         <span className="tabular-mono text-atlas-muted">

@@ -21,12 +21,19 @@ interface AtlasMapProps {
   aoiBbox?: [number, number, number, number] | null;
   selectedPixel?: PixelCoordinate | null;
   onPixelClick?: (lon: number, lat: number, clickTs: number) => void;
+  drawAoiMode?: boolean;
+  onToggleDrawAoi?: () => void;
+  onAoiDrawn?: (bbox: [number, number, number, number]) => void;
   viewport?: ViewportState | null;
   onViewportChange?: (vp: ViewportState) => void;
   heightClass?: string;
   interactive?: boolean;
   ariaLabel?: string;
 }
+
+const REFERENCE_BASEMAP_URL =
+  process.env.NEXT_PUBLIC_BASEMAP_TILE_URL ||
+  "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 const OFFLINE_MAP_STYLE = {
   version: 8 as const,
@@ -41,6 +48,25 @@ const OFFLINE_MAP_STYLE = {
     },
   ],
 };
+
+function normalizeDrawnBbox(
+  a: [number, number],
+  b: [number, number],
+): [number, number, number, number] {
+  const minLon = Math.max(-180, Math.min(a[0], b[0]));
+  const minLat = Math.max(-85, Math.min(a[1], b[1]));
+  const maxLon = Math.min(180, Math.max(a[0], b[0]));
+  const maxLat = Math.min(85, Math.max(a[1], b[1]));
+  // Keep drawn AOI inside the backend 5.0 degree max resource window.
+  const clampedMaxLon = Math.min(maxLon, minLon + 4.9);
+  const clampedMaxLat = Math.min(maxLat, minLat + 4.9);
+  return [
+    Number(minLon.toFixed(4)),
+    Number(minLat.toFixed(4)),
+    Number(Math.max(clampedMaxLon, minLon + 0.01).toFixed(4)),
+    Number(Math.max(clampedMaxLat, minLat + 0.01).toFixed(4)),
+  ];
+}
 
 function bboxToGeoJson(bbox: [number, number, number, number]) {
   const [minLon, minLat, maxLon, maxLat] = bbox;
@@ -82,7 +108,6 @@ function tileFractionToLonLat(tx: number, ty: number, zoom: number) {
 
 /**
  * Software-raster tile grid fallback when headless browsers disallow WebGL context creation.
- * Renders the genuine WebMercator PNG tiles from FastAPI with exact slippy-tile click projection.
  */
 function RasterTileFallback({
   sceneId,
@@ -206,6 +231,9 @@ export function AtlasMap({
   aoiBbox,
   selectedPixel,
   onPixelClick,
+  drawAoiMode = false,
+  onToggleDrawAoi,
+  onAoiDrawn,
   viewport,
   onViewportChange,
   heightClass = "h-[380px] sm:h-[440px]",
@@ -216,14 +244,35 @@ export function AtlasMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [showBasemap, setShowBasemap] = useState(true);
+  const [drawAnchor, setDrawAnchor] = useState<[number, number] | null>(null);
+  const [drawHover, setDrawHover] = useState<[number, number] | null>(null);
+  const [cursorCoords, setCursorCoords] = useState<[number, number] | null>(null);
   const isExternalSyncRef = useRef(false);
   const lastFittedSceneRef = useRef<string | null>(null);
+  const lastFittedAoiRef = useRef<string | null>(null);
 
   const onPixelClickRef = useRef(onPixelClick);
   onPixelClickRef.current = onPixelClick;
 
+  const drawAoiModeRef = useRef(drawAoiMode);
+  drawAoiModeRef.current = drawAoiMode;
+
+  const drawAnchorRef = useRef(drawAnchor);
+  drawAnchorRef.current = drawAnchor;
+
+  const onAoiDrawnRef = useRef(onAoiDrawn);
+  onAoiDrawnRef.current = onAoiDrawn;
+
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
+
+  useEffect(() => {
+    if (!drawAoiMode) {
+      setDrawAnchor(null);
+      setDrawHover(null);
+    }
+  }, [drawAoiMode]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -242,13 +291,15 @@ export function AtlasMap({
               (tileMetadata.bbox_wgs84[0] + tileMetadata.bbox_wgs84[2]) / 2,
               (tileMetadata.bbox_wgs84[1] + tileMetadata.bbox_wgs84[3]) / 2,
             ]
-          : [78.9, 21.0];
+          : aoiBbox
+            ? [(aoiBbox[0] + aoiBbox[2]) / 2, (aoiBbox[1] + aoiBbox[3]) / 2]
+            : [78.96, 21.15];
 
         instance = new maplibre.Map({
           container,
           style: OFFLINE_MAP_STYLE,
           center: defaultCenter,
-          zoom: tileMetadata ? 10 : 5,
+          zoom: tileMetadata ? 10 : aoiBbox ? 9 : 4.3,
           interactive,
           attributionControl: false,
           preserveDrawingBuffer: true,
@@ -271,7 +322,28 @@ export function AtlasMap({
           }
         });
 
+        instance.on("mousemove", (ev) => {
+          setCursorCoords([ev.lngLat.lng, ev.lngLat.lat]);
+          if (!drawAoiModeRef.current || !drawAnchorRef.current) return;
+          setDrawHover([ev.lngLat.lng, ev.lngLat.lat]);
+        });
+
         instance.on("click", (ev) => {
+          if (drawAoiModeRef.current) {
+            const pt: [number, number] = [ev.lngLat.lng, ev.lngLat.lat];
+            const anchor = drawAnchorRef.current;
+            if (!anchor) {
+              setDrawAnchor(pt);
+              setDrawHover(pt);
+            } else {
+              const drawn = normalizeDrawnBbox(anchor, pt);
+              setDrawAnchor(null);
+              setDrawHover(null);
+              onAoiDrawnRef.current?.(drawn);
+            }
+            return;
+          }
+
           if (!onPixelClickRef.current) return;
           onPixelClickRef.current(
             ev.lngLat.lng,
@@ -313,6 +385,51 @@ export function AtlasMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [webglFailed, interactive]);
 
+  // Toggle optional neutral reference basemap underneath satellite overlays
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    const baseSource = "atlas-reference-basemap-source";
+    const baseLayer = "atlas-reference-basemap-layer";
+
+    if (!showBasemap) {
+      if (map.getLayer(baseLayer)) map.removeLayer(baseLayer);
+      if (map.getSource(baseSource)) map.removeSource(baseSource);
+      return;
+    }
+
+    if (!map.getSource(baseSource)) {
+      map.addSource(baseSource, {
+        type: "raster",
+        tiles: [REFERENCE_BASEMAP_URL],
+        tileSize: 256,
+        maxzoom: 19,
+      });
+    }
+
+    if (!map.getLayer(baseLayer)) {
+      const firstNonBgLayer = map.getLayer("spectraearth-raster-layer")
+        ? "spectraearth-raster-layer"
+        : map.getLayer("atlas-aoi-layer")
+          ? "atlas-aoi-layer"
+          : undefined;
+
+      map.addLayer(
+        {
+          id: baseLayer,
+          type: "raster",
+          source: baseSource,
+          paint: {
+            "raster-opacity": 0.65,
+            "raster-saturation": -0.75,
+          },
+        },
+        firstNonBgLayer,
+      );
+    }
+  }, [mapReady, showBasemap]);
+
   // Update raster tile source when sceneId, tileMetadata, or layer changes
   useEffect(() => {
     const map = mapRef.current;
@@ -328,12 +445,15 @@ export function AtlasMap({
       map.removeSource(sourceId);
     }
 
-    if (!sceneId || !tileMetadata) {
+    if (!sceneId || !tileMetadata || tileMetadata.scene_id !== sceneId) {
+      lastFittedSceneRef.current = null;
       return;
     }
 
     const origin =
-      typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000";
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "http://127.0.0.1:3000";
     const template = `${origin}${API_BASE}/api/v1/tiles/${encodeURIComponent(sceneId)}/${layer}/{z}/{x}/{y}.png`;
 
     map.addSource(sourceId, {
@@ -345,15 +465,22 @@ export function AtlasMap({
       bounds: tileMetadata.bbox_wgs84,
     });
 
-    map.addLayer({
-      id: layerId,
-      type: "raster",
-      source: sourceId,
-      paint: {
-        "raster-opacity": 0.96,
-        "raster-resampling": layer === "rgb" ? "linear" : "nearest",
+    const beforeLayer = map.getLayer("atlas-aoi-layer")
+      ? "atlas-aoi-layer"
+      : undefined;
+
+    map.addLayer(
+      {
+        id: layerId,
+        type: "raster",
+        source: sourceId,
+        paint: {
+          "raster-opacity": 0.96,
+          "raster-resampling": layer === "rgb" ? "linear" : "nearest",
+        },
       },
-    });
+      beforeLayer,
+    );
 
     if (lastFittedSceneRef.current !== sceneId && !viewport) {
       lastFittedSceneRef.current = sceneId;
@@ -367,13 +494,17 @@ export function AtlasMap({
     }
   }, [mapReady, sceneId, tileMetadata, layer, viewport]);
 
-  // Update GeoJSON overlays (AOI, footprint, selected pixel marker)
+  // Update GeoJSON overlays (AOI, footprint, interactive draw preview, selected pixel marker)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
     const aoiSource = "atlas-aoi-source";
+    const aoiFillLayer = "atlas-aoi-fill-layer";
     const aoiLayer = "atlas-aoi-layer";
+    const drawSource = "atlas-aoi-draw-source";
+    const drawFillLayer = "atlas-aoi-draw-fill-layer";
+    const drawLayer = "atlas-aoi-draw-layer";
     const fpSource = "atlas-footprint-source";
     const fpLayer = "atlas-footprint-layer";
     const ptSource = "atlas-pixel-source";
@@ -385,18 +516,72 @@ export function AtlasMap({
     if (!map.getSource(aoiSource)) {
       map.addSource(aoiSource, { type: "geojson", data: aoiData });
       map.addLayer({
+        id: aoiFillLayer,
+        type: "fill",
+        source: aoiSource,
+        paint: {
+          "fill-color": "#2457D6",
+          "fill-opacity": 0.08,
+        },
+      });
+      map.addLayer({
         id: aoiLayer,
         type: "line",
         source: aoiSource,
         paint: {
-          "line-color": "#526174",
-          "line-width": 1.5,
+          "line-color": "#2457D6",
+          "line-width": 1.6,
           "line-dasharray": [4, 3],
         },
       });
     } else {
       const src = map.getSource(aoiSource) as maplibregl.GeoJSONSource;
       src.setData(aoiData);
+    }
+
+    if (!sceneId && aoiBbox) {
+      const aoiKey = aoiBbox.join(",");
+      if (lastFittedAoiRef.current !== aoiKey) {
+        lastFittedAoiRef.current = aoiKey;
+        map.fitBounds(
+          [
+            [aoiBbox[0], aoiBbox[1]],
+            [aoiBbox[2], aoiBbox[3]],
+          ],
+          { padding: 48, duration: 250, maxZoom: 11 },
+        );
+      }
+    }
+
+    const previewBbox =
+      drawAnchor && drawHover ? normalizeDrawnBbox(drawAnchor, drawHover) : null;
+    const drawData = previewBbox
+      ? bboxToGeoJson(previewBbox)
+      : { type: "FeatureCollection" as const, features: [] };
+    if (!map.getSource(drawSource)) {
+      map.addSource(drawSource, { type: "geojson", data: drawData });
+      map.addLayer({
+        id: drawFillLayer,
+        type: "fill",
+        source: drawSource,
+        paint: {
+          "fill-color": "#2457D6",
+          "fill-opacity": 0.14,
+        },
+      });
+      map.addLayer({
+        id: drawLayer,
+        type: "line",
+        source: drawSource,
+        paint: {
+          "line-color": "#2457D6",
+          "line-width": 2,
+          "line-dasharray": [3, 2],
+        },
+      });
+    } else {
+      const src = map.getSource(drawSource) as maplibregl.GeoJSONSource;
+      src.setData(drawData);
     }
 
     const fpData = footprintGeojson
@@ -451,7 +636,7 @@ export function AtlasMap({
       const src = map.getSource(ptSource) as maplibregl.GeoJSONSource;
       src.setData(ptData);
     }
-  }, [mapReady, aoiBbox, footprintGeojson, selectedPixel]);
+  }, [mapReady, aoiBbox, footprintGeojson, selectedPixel, drawAnchor, drawHover]);
 
   // Synchronize external viewport updates in comparison modes
   useEffect(() => {
@@ -499,13 +684,64 @@ export function AtlasMap({
       <div
         ref={containerRef}
         className="h-full w-full"
-        style={{ cursor: onPixelClick ? "crosshair" : "grab" }}
+        style={{
+          cursor: drawAoiMode || onPixelClick ? "crosshair" : "grab",
+        }}
       />
-      {!sceneId && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-          <div className="rounded-lg border border-atlas-border bg-atlas-surface/95 px-4 py-2.5 text-center text-xs text-atlas-muted shadow-sm">
-            No scene loaded. Select a registered scene or discover imagery in
-            Data Explorer.
+
+      {/* Top-left interactive area select / draw prompt */}
+      <div className="pointer-events-auto absolute left-2.5 top-2.5 z-10 flex flex-wrap items-center gap-2">
+        {onToggleDrawAoi && (
+          <button
+            type="button"
+            onClick={onToggleDrawAoi}
+            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium shadow-sm ${
+              drawAoiMode
+                ? "border-atlas-primary bg-atlas-primary text-white"
+                : "border-atlas-border bg-atlas-surface/95 text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
+            }`}
+          >
+            {drawAoiMode ? "Cancel Area Select" : "Select Area on Map"}
+          </button>
+        )}
+        {drawAoiMode && (
+          <span className="rounded border border-atlas-primary bg-atlas-surface/95 px-2.5 py-1 text-[11px] font-medium text-atlas-primary shadow-sm">
+            {drawAnchor
+              ? "Click 2nd corner to finish box"
+              : "Click 1st corner anywhere on map"}
+          </span>
+        )}
+      </div>
+
+      {/* Bottom-left basemap toggle */}
+      <div className="pointer-events-auto absolute bottom-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setShowBasemap((v) => !v)}
+          className="rounded border border-atlas-border bg-atlas-surface/95 px-2 py-1 text-[11px] font-medium text-atlas-text shadow-sm hover:border-atlas-primary/50"
+        >
+          Basemap: {showBasemap ? "On" : "Off"}
+        </button>
+        {showBasemap && (
+          <span className="rounded border border-atlas-border bg-atlas-surface/90 px-2 py-1 text-[10px] text-atlas-muted">
+            Reference context only
+          </span>
+        )}
+      </div>
+
+      {/* Bottom-right live coordinates */}
+      {cursorCoords && (
+        <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-10 rounded border border-atlas-border bg-atlas-surface/95 px-2 py-0.5 text-[10px] text-atlas-text shadow-sm">
+          <span className="tabular-mono">
+            {cursorCoords[0].toFixed(4)}°E, {cursorCoords[1].toFixed(4)}°N
+          </span>
+        </div>
+      )}
+
+      {!sceneId && !drawAoiMode && !onToggleDrawAoi && (
+        <div className="pointer-events-none absolute inset-x-4 top-3 flex justify-center">
+          <div className="rounded-lg border border-atlas-border bg-atlas-surface/95 px-3 py-1.5 text-center text-xs text-atlas-muted shadow-sm">
+            Pan/zoom India or choose a [Ready] scene to view orbital imagery.
           </div>
         </div>
       )}

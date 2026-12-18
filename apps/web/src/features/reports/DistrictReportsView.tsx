@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
+import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -13,7 +14,13 @@ import {
   type ReportExportFormat,
   type ReportScopeType,
 } from "@/lib/api/reports";
-import { formatMetric, SEVERITY_COLORS, severityLabel } from "@/lib/formatters";
+import {
+  formatMetric,
+  formatSceneOptionLabel,
+  SEVERITY_COLORS,
+  severityLabel,
+  sortScenesForUi,
+} from "@/lib/formatters";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 export function DistrictReportsView() {
@@ -139,9 +146,7 @@ export function DistrictReportsView() {
     }
   };
 
-  const sortedScenes = [...scenes].sort((a, b) =>
-    b.acquired_at.localeCompare(a.acquired_at),
-  );
+  const sortedScenes = sortScenesForUi(scenes);
 
   const ab = report?.area_breakdown ?? null;
   const exclusionEntries = report
@@ -192,9 +197,7 @@ export function DistrictReportsView() {
                 : "AOI & District Impact Report"}
             </h2>
             <p className="text-atlas-muted">
-              Aggregated strictly from normalized satellite cubes and explainable
-              confounder masks. Priority zones are computed from spatial stress
-              clusters.
+              Computed from satellite cubes and confounder masks.
             </p>
           </div>
 
@@ -230,8 +233,7 @@ export function DistrictReportsView() {
               <option value="">Select a prepared scene</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
-                  {scene.acquired_at.slice(0, 10)} · {scene.sensor.toUpperCase()}{" "}
-                  · {scene.source_item_id}
+                  {formatSceneOptionLabel(scene)}
                 </option>
               ))}
             </select>
@@ -284,13 +286,17 @@ export function DistrictReportsView() {
         <StatusBanner
           tone="accent"
           loading
-          title="Aggregating clipped area denominators & priority zones"
-          detail="Running deterministic offline geospatial summary over normalized reflectance cubes."
+          title="Computing report"
+          detail="Aggregating area and priority zones."
         />
       )}
 
       {reportError && (
-        <StatusBanner title="Report aggregation error" detail={reportError} />
+        <StatusBanner
+          title="Report aggregation error"
+          detail={reportError}
+          action={<SceneRecoveryActions />}
+        />
       )}
 
       {exportError && (
@@ -310,7 +316,7 @@ export function DistrictReportsView() {
           <section className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-atlas-text">
-                Executive Action Brief ({report.provenance.generator_mode})
+                Action Brief ({report.provenance.generator_mode})
               </span>
               <span className="tabular-mono text-[11px] text-atlas-muted">
                 {report.report_id} · Computed in {report.timing_ms.toFixed(1)} ms
@@ -380,7 +386,7 @@ export function DistrictReportsView() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                  Same-Sensor Date-to-Date Change (
+                  Date-to-Date Change (
                   {report.temporal_delta.baseline_acquired_at.slice(0, 10)} →{" "}
                   {report.temporal_delta.target_acquired_at.slice(0, 10)} UTC)
                 </h3>
@@ -467,7 +473,7 @@ export function DistrictReportsView() {
               className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
             >
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Confounder Masking vs Single-Band Baseline
+                Confounder Exclusions
               </h3>
               <p className="mt-1 text-xs text-atlas-muted">
                 Unmasked naive red-band comparator flagged{" "}
@@ -509,12 +515,10 @@ export function DistrictReportsView() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-heading text-sm font-semibold text-atlas-text">
-                Spatially Derived Priority Inspection Zones (
-                {report.priority_zones.length})
+                Priority Inspection Zones ({report.priority_zones.length})
               </h3>
               <span className="text-[11px] text-atlas-muted">
-                Derived dynamically from connected stress clusters; click to
-                open coordinate in Microscope.
+                Click a row to inspect in Microscope.
               </span>
             </div>
 
@@ -636,9 +640,8 @@ export function DistrictReportsView() {
               No analyzed scene selected
             </p>
             <p className="mt-1 text-atlas-muted">
-              Select a prepared scene above (or prepare one in Data Explorer) to
-              aggregate area breakdowns, priority zones, and PDF/CSV/JSON
-              exports.
+              Select a prepared scene above to view area totals, priority zones,
+              and PDF/CSV/JSON export.
             </p>
             <Link
               href="/explorer"

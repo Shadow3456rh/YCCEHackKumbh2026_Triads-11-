@@ -15,6 +15,9 @@ interface MapCompareViewProps {
   aoiBbox?: [number, number, number, number] | null;
   selectedPixel?: PixelCoordinate | null;
   onPixelClick?: (lon: number, lat: number, clickTs: number) => void;
+  drawAoiMode?: boolean;
+  onToggleDrawAoi?: () => void;
+  onAoiDrawn?: (bbox: [number, number, number, number]) => void;
 }
 
 export function MapCompareView({
@@ -25,6 +28,9 @@ export function MapCompareView({
   aoiBbox,
   selectedPixel,
   onPixelClick,
+  drawAoiMode = false,
+  onToggleDrawAoi,
+  onAoiDrawn,
 }: MapCompareViewProps) {
   const [compareMode, setCompareMode] = useState<CompareMode>("single");
   const [swipePct, setSwipePct] = useState<number>(55);
@@ -92,6 +98,9 @@ export function MapCompareView({
           aoiBbox={aoiBbox}
           selectedPixel={selectedPixel}
           onPixelClick={onPixelClick}
+          drawAoiMode={drawAoiMode}
+          onToggleDrawAoi={onToggleDrawAoi}
+          onAoiDrawn={onAoiDrawn}
           heightClass="h-[360px] sm:h-[420px]"
           ariaLabel={`Map showing ${compareLayer} layer`}
         />
@@ -111,6 +120,9 @@ export function MapCompareView({
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
               onPixelClick={onPixelClick}
+              drawAoiMode={drawAoiMode}
+              onToggleDrawAoi={onToggleDrawAoi}
+              onAoiDrawn={onAoiDrawn}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
               heightClass="h-[320px] sm:h-[380px]"
@@ -129,6 +141,9 @@ export function MapCompareView({
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
               onPixelClick={onPixelClick}
+              drawAoiMode={drawAoiMode}
+              onToggleDrawAoi={onToggleDrawAoi}
+              onAoiDrawn={onAoiDrawn}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
               heightClass="h-[320px] sm:h-[380px]"
@@ -149,6 +164,9 @@ export function MapCompareView({
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
               onPixelClick={onPixelClick}
+              drawAoiMode={drawAoiMode}
+              onToggleDrawAoi={onToggleDrawAoi}
+              onAoiDrawn={onAoiDrawn}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
               heightClass="h-[360px] sm:h-[420px]"

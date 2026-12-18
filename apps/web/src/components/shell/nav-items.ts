@@ -10,25 +10,25 @@ export const ATLAS_NAV_ITEMS: readonly NavItem[] = [
     id: "overview",
     label: "Overview",
     href: "/",
-    subtitle: "Regional agricultural status, observation coverage, and verified summary",
+    subtitle: "Regional crop health and coverage",
   },
   {
     id: "explorer",
     label: "Data Explorer",
     href: "/explorer",
-    subtitle: "Live satellite catalog search and local dataset import",
+    subtitle: "Live search and local dataset import",
   },
   {
     id: "microscope",
     label: "Spectral Microscope",
     href: "/microscope",
-    subtitle: "Measured pixel reflectance curve, quality masks, and temporal history",
+    subtitle: "Pixel reflectance curve and history",
   },
   {
     id: "reports",
     label: "District Reports",
     href: "/reports",
-    subtitle: "Zonal stress totals, inspection priorities, and CSV/PDF export",
+    subtitle: "Area totals, priority zones, and export",
   },
 ] as const;
 
