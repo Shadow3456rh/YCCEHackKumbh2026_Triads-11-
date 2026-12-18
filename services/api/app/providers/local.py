@@ -387,7 +387,7 @@ class LocalDatasetProvider:
         fallback: SensorType | None,
     ) -> SensorType:
         raw_sensor = str(payload.get("sensor", "")).lower()
-        if raw_sensor in {"sentinel2", "emit"}:
+        if raw_sensor in {"sentinel2", "emit", "landsat"}:
             return raw_sensor  # type: ignore[return-value]
         if "reflectance_file" in payload:
             return "emit"

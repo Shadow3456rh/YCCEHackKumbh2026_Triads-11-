@@ -44,8 +44,23 @@ export function severityLabel(category: string | null): string {
 export function formatSensorName(sensor: SensorType | string): string {
   if (sensor === "sentinel2") return "Sentinel-2";
   if (sensor === "emit") return "NASA EMIT";
+  if (sensor === "landsat") return "Landsat 8/9";
   return sensor.toUpperCase();
 }
+
+export function formatSensorShort(sensor: SensorType | string): string {
+  if (sensor === "sentinel2") return "S2 L2A";
+  if (sensor === "emit") return "EMIT L2A";
+  if (sensor === "landsat") return "L8/9 C2 L2";
+  return sensor.toUpperCase();
+}
+
+export const SATELLITE_SELECTOR_OPTIONS = [
+  { id: "all", label: "All Satellites", summary: "Compare Sentinel-2, NASA EMIT & Landsat 8/9" },
+  { id: "sentinel2", label: "Sentinel-2", summary: "10–20 m sharp detail + early leaf stress" },
+  { id: "emit", label: "NASA EMIT", summary: "285 light bands · 60 m deep diagnosis" },
+  { id: "landsat", label: "Landsat 8/9", summary: "30 m + thermal band & cloud-gap fill" },
+] as const;
 
 export function formatRegionDisplay(
   region: { label: string; stateName: string } | null,

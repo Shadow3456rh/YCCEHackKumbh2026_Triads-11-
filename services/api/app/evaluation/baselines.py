@@ -28,6 +28,13 @@ def compute_rgb_exg(
         blue = cube_bip[:, :, idx["B02"]].astype(np.float64)
         green = cube_bip[:, :, idx["B03"]].astype(np.float64)
         red = cube_bip[:, :, idx["B04"]].astype(np.float64)
+    elif sensor == "landsat":
+        idx = {b: i for i, b in enumerate(band_names)}
+        if not {"B2", "B3", "B4"} <= set(idx.keys()):
+            return out
+        blue = cube_bip[:, :, idx["B2"]].astype(np.float64)
+        green = cube_bip[:, :, idx["B3"]].astype(np.float64)
+        red = cube_bip[:, :, idx["B4"]].astype(np.float64)
     else:
         win_cfg = load_science_config()["emit_bandpass_windows_nm"]
         blue_f, _ = aggregate_emit_window(

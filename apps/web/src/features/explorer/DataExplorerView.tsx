@@ -41,6 +41,8 @@ export function DataExplorerView() {
   const {
     selectedRegion,
     setCustomRegion,
+    selectedSensor,
+    setSelectedSensor,
     mode,
     setMode,
     scenes,
@@ -67,7 +69,12 @@ export function DataExplorerView() {
   const [minLat, setMinLat] = useState<string>(defaultBbox[1].toString());
   const [maxLon, setMaxLon] = useState<string>(defaultBbox[2].toString());
   const [maxLat, setMaxLat] = useState<string>(defaultBbox[3].toString());
-  const [searchSensor, setSearchSensor] = useState<SearchSensorFilter>("all");
+  const [searchSensor, setSearchSensor] =
+    useState<SearchSensorFilter>(selectedSensor);
+
+  useEffect(() => {
+    setSearchSensor(selectedSensor);
+  }, [selectedSensor]);
   const [startDate, setStartDate] = useState<string>("2025-11-01");
   const [endDate, setEndDate] = useState<string>("2026-12-31");
   const [maxCloud, setMaxCloud] = useState<string>("40");
@@ -360,14 +367,14 @@ export function DataExplorerView() {
           <div
             role="tablist"
             aria-label="Data acquisition mode"
-            className="grid grid-cols-2 rounded-lg border border-atlas-border bg-atlas-skySoft p-1 text-xs"
+            className="grid grid-cols-2 rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
           >
             <button
               type="button"
               role="tab"
               aria-selected={tab === "live"}
               onClick={() => handleTabChange("live")}
-              className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+              className={`rounded-full py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                 tab === "live"
                   ? "bg-atlas-primary text-white shadow-sm"
                   : "text-atlas-muted hover:text-atlas-text"
@@ -380,7 +387,7 @@ export function DataExplorerView() {
               role="tab"
               aria-selected={tab === "local"}
               onClick={() => handleTabChange("local")}
-              className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+              className={`rounded-full py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                 tab === "local"
                   ? "bg-atlas-primary text-white shadow-sm"
                   : "text-atlas-muted hover:text-atlas-text"
@@ -455,14 +462,17 @@ export function DataExplorerView() {
                     <span className="text-atlas-muted">Satellite</span>
                     <select
                       value={searchSensor}
-                      onChange={(e) =>
-                        setSearchSensor(e.target.value as SearchSensorFilter)
-                      }
-                      className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                      onChange={(e) => {
+                        const next = e.target.value as SearchSensorFilter;
+                        setSearchSensor(next);
+                        setSelectedSensor(next);
+                      }}
+                      className="w-full rounded-full border border-atlas-border bg-atlas-skyTint px-3 py-1.5 text-atlas-text"
                     >
                       <option value="all">All Satellites</option>
-                      <option value="sentinel2">Sentinel-2</option>
-                      <option value="emit">NASA EMIT</option>
+                      <option value="sentinel2">Sentinel-2 (10–20 m)</option>
+                      <option value="emit">NASA EMIT (60 m)</option>
+                      <option value="landsat">Landsat 8/9 (30 m)</option>
                     </select>
                   </label>
                   <label className="space-y-1">
@@ -537,7 +547,7 @@ export function DataExplorerView() {
                   loading
                   estimatedSeconds={6}
                   title="Searching satellites"
-                  detail="Checking Sentinel-2 and NASA EMIT for your selected area."
+                  detail="Checking Sentinel-2, NASA EMIT & Landsat 8/9 for your selected area."
                 />
               )}
 
@@ -663,6 +673,7 @@ export function DataExplorerView() {
                     <option value="">Detect automatically</option>
                     <option value="sentinel2">Sentinel-2</option>
                     <option value="emit">NASA EMIT</option>
+                    <option value="landsat">Landsat 8/9</option>
                   </select>
                 </label>
 
@@ -871,7 +882,7 @@ export function DataExplorerView() {
             <div
               role="group"
               aria-label="Explorer raster layer"
-              className="inline-flex rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
+              className="inline-flex rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
             >
               {TILE_LAYERS.map((layer) => {
                 const active = activeLayer === layer.id;
@@ -881,7 +892,7 @@ export function DataExplorerView() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setActiveLayer(layer.id)}
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                    className={`rounded-full px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                       active
                         ? "bg-atlas-primary text-white shadow-sm"
                         : "text-atlas-muted hover:text-atlas-text"

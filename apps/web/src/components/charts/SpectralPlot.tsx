@@ -14,6 +14,7 @@ interface SpectralPlotProps {
   samples: PixelSample[];
   reference: PixelReferenceSpectrum | null;
   requestId: number;
+  compact?: boolean;
   onRenderComplete?: (requestId: number, paintTs: number) => void;
 }
 
@@ -61,6 +62,7 @@ export const SpectralPlot = memo(function SpectralPlot({
   samples,
   reference,
   requestId,
+  compact = false,
   onRenderComplete,
 }: SpectralPlotProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -93,14 +95,13 @@ export const SpectralPlot = memo(function SpectralPlot({
       allWavelengths.push(...reference.wavelengths_nm);
     }
 
-    const minWl =
-      sensor === "sentinel2"
-        ? 400
-        : Math.max(350, Math.floor((Math.min(...allWavelengths) - 40) / 50) * 50);
-    const maxWl =
-      sensor === "sentinel2"
-        ? 2300
-        : Math.min(2550, Math.ceil((Math.max(...allWavelengths) + 40) / 50) * 50);
+    const isDiscrete = sensor === "sentinel2" || sensor === "landsat";
+    const minWl = isDiscrete
+      ? 400
+      : Math.max(350, Math.floor((Math.min(...allWavelengths) - 40) / 50) * 50);
+    const maxWl = isDiscrete
+      ? 2300
+      : Math.min(2550, Math.ceil((Math.max(...allWavelengths) + 40) / 50) * 50);
 
     const validValues: number[] = [];
     for (const s of sortedSamples) {
@@ -166,9 +167,11 @@ export const SpectralPlot = memo(function SpectralPlot({
     const xTicks =
       sensor === "sentinel2"
         ? [443, 560, 665, 842, 1610, 2190]
-        : [400, 700, 1000, 1400, 1800, 2200, 2500].filter(
-            (t) => t >= minWl && t <= maxWl,
-          );
+        : sensor === "landsat"
+          ? [482, 562, 655, 865, 1609, 2201]
+          : [400, 700, 1000, 1400, 1800, 2200, 2500].filter(
+              (t) => t >= minWl && t <= maxWl,
+            );
 
     const yTickCount = 4;
     const yTicks = Array.from({ length: yTickCount + 1 }, (_, i) => {
@@ -218,7 +221,9 @@ export const SpectralPlot = memo(function SpectralPlot({
       <div
         data-testid="spectral-plot-empty"
         data-request-id={requestId}
-        className="flex h-[220px] flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted"
+        className={`flex flex-col items-center justify-center rounded-lg border border-dashed border-atlas-border bg-atlas-bg/60 p-4 text-center text-xs text-atlas-muted ${
+          compact ? "h-[160px]" : "h-[220px]"
+        }`}
       >
         <p className="font-medium text-atlas-text">No spot selected</p>
         <p className="mt-1 max-w-sm">
@@ -233,7 +238,7 @@ export const SpectralPlot = memo(function SpectralPlot({
       data-testid="spectral-plot"
       data-request-id={requestId}
       data-sensor={sensor ?? "unknown"}
-      className="rounded-lg border border-atlas-border bg-atlas-surface p-2.5"
+      className={`atlas-soft-panel ${compact ? "p-2.5" : "p-3.5"}`}
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-medium text-atlas-text">
@@ -398,8 +403,8 @@ export const SpectralPlot = memo(function SpectralPlot({
             d={d}
             fill="none"
             stroke="#2457D6"
-            strokeWidth={sensor === "sentinel2" ? 1.5 : 1.75}
-            strokeDasharray={sensor === "sentinel2" ? "2 2" : undefined}
+            strokeWidth={sensor === "emit" ? 1.75 : 1.5}
+            strokeDasharray={sensor === "emit" ? undefined : "2 2"}
           />
         ))}
 
@@ -447,17 +452,17 @@ export const SpectralPlot = memo(function SpectralPlot({
               cx={pt.x}
               cy={pt.y}
               r={
-                sensor === "sentinel2"
+                sensor === "emit"
                   ? isHovered
-                    ? 5.5
-                    : 3.8
-                  : isHovered
                     ? 4
                     : 1.8
+                  : isHovered
+                    ? 5.5
+                    : 3.8
               }
               fill={isHovered ? "#142033" : "#2457D6"}
               stroke="#FFFFFF"
-              strokeWidth={sensor === "sentinel2" ? 1.2 : 0.6}
+              strokeWidth={sensor === "emit" ? 0.6 : 1.2}
               data-testid="spectral-point"
               data-band-id={pt.sample.band_id}
               data-wavelength-nm={pt.sample.wavelength_nm}

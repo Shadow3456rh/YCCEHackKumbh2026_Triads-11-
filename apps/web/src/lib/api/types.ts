@@ -2,8 +2,8 @@
  * TypeScript domain contracts matching FastAPI Pydantic schemas.
  */
 
-export type SensorType = "sentinel2" | "emit";
-export type SearchSensorFilter = "sentinel2" | "emit" | "all";
+export type SensorType = "sentinel2" | "emit" | "landsat";
+export type SearchSensorFilter = "sentinel2" | "emit" | "landsat" | "all";
 export type AcquisitionMode = "live" | "local";
 export type TileLayerType = "rgb" | "stress" | "quality" | "ndvi";
 

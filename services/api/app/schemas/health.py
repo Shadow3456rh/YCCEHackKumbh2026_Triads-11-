@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 class SourceStatus(BaseModel):
     """Honest satellite source catalog/integration status."""
 
-    id: Literal["sentinel-2-l2a", "nasa-emit-l2a"]
+    id: Literal["sentinel-2-l2a", "nasa-emit-l2a", "landsat-c2-l2"]
     label: str
     collection: str
     status: Literal["phase_01_pending", "not_configured", "available", "unavailable"]

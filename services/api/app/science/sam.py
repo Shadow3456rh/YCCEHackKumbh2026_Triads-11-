@@ -57,6 +57,19 @@ def build_reference_vector(
                 active[idx] = False
         return ref_vec, active, int(ref_cfg["min_valid_bands_sentinel2"])
 
+    if sensor == "landsat":
+        ls_cfg = ref_cfg["landsat"]
+        ref_map = {
+            str(b): float(v)
+            for b, v in zip(ls_cfg["bands"], ls_cfg["reflectance"], strict=True)
+        }
+        for idx, bname in enumerate(band_names):
+            if bname in ref_map and active[idx]:
+                ref_vec[idx] = np.float32(ref_map[bname])
+            else:
+                active[idx] = False
+        return ref_vec, active, int(ref_cfg["min_valid_bands_landsat"])
+
     emit_cfg = ref_cfg["emit_anchors"]
     anchor_wl = np.asarray(emit_cfg["wavelengths_nm"], dtype=np.float64)
     anchor_refl = np.asarray(emit_cfg["reflectance"], dtype=np.float64)

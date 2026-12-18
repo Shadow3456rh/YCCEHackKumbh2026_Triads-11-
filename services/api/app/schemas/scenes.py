@@ -9,8 +9,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 from shapely.geometry import box, shape
 
-SensorType = Literal["sentinel2", "emit"]
-SearchSensorFilter = Literal["sentinel2", "emit", "all"]
+SensorType = Literal["sentinel2", "emit", "landsat"]
+SearchSensorFilter = Literal["sentinel2", "emit", "landsat", "all"]
 SceneAvailabilityStatus = Literal[
     "discovered",
     "fetched_raw",

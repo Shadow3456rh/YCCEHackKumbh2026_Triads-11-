@@ -396,6 +396,11 @@ class TileService:
             red = rfl_win[:, :, idx["B04"]]
             green = rfl_win[:, :, idx["B03"]]
             blue = rfl_win[:, :, idx["B02"]]
+        elif meta.sensor == "landsat":
+            idx = {b: i for i, b in enumerate(meta.bands)}
+            red = rfl_win[:, :, idx["B4"]]
+            green = rfl_win[:, :, idx["B3"]]
+            blue = rfl_win[:, :, idx["B2"]]
         else:
             win_cfg = load_science_config()["emit_bandpass_windows_nm"]
             good_mask = np.asarray(meta.good_wavelengths, dtype=bool)

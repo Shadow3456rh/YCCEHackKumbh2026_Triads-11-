@@ -74,5 +74,48 @@
     "nominal_bands": 285,
     "wavelength_range_nm": [381.0, 2493.0],
     "fill_value": -9999.0
+  },
+  "landsat": {
+    "collection_id": "landsat-c2-l2",
+    "analysis_resolution_m": 30.0,
+    "spectral_bands": ["B2", "B3", "B4", "B5", "B6", "B7"],
+    "quality_band": "QA_PIXEL",
+    "thermal_band": "lwir11",
+    "asset_keys": {
+      "B2": "blue",
+      "B3": "green",
+      "B4": "red",
+      "B5": "nir08",
+      "B6": "swir16",
+      "B7": "swir22",
+      "QA_PIXEL": "qa_pixel",
+      "ST_B10": "lwir11"
+    },
+    "band_centers_nm": {
+      "B2": 482.0,
+      "B3": 562.0,
+      "B4": 655.0,
+      "B5": 865.0,
+      "B6": 1609.0,
+      "B7": 2201.0
+    },
+    "native_resolutions_m": {
+      "B2": 30.0,
+      "B3": 30.0,
+      "B4": 30.0,
+      "B5": 30.0,
+      "B6": 30.0,
+      "B7": 30.0,
+      "QA_PIXEL": 30.0,
+      "ST_B10": 100.0
+    },
+    "calibration": {
+      "reflectance_scale": 0.0000275,
+      "reflectance_offset": -0.2,
+      "reflectance_nodata": 0,
+      "thermal_scale": 0.00341802,
+      "thermal_offset": 149.0,
+      "thermal_nodata": 0
+    }
   }
 }

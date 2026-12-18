@@ -175,8 +175,8 @@ describe("Scientific Atlas Shell", () => {
       screen.getByText("Nagpur–Wardha Cotton & Citrus Belt, Maharashtra"),
     ).toBeInTheDocument();
 
-    const localBtn = screen.getByRole("button", { name: "local" });
-    fireEvent.click(localBtn);
-    expect(localBtn).toHaveAttribute("aria-pressed", "true");
+    const satSelect = screen.getByLabelText("Satellite");
+    fireEvent.change(satSelect, { target: { value: "landsat" } });
+    expect(satSelect).toHaveValue("landsat");
   });
 });

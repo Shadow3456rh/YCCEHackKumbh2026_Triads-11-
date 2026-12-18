@@ -16,6 +16,7 @@ from app.jobs.manager import JobManager
 from app.observability.timing import RuntimeMetricsTracker
 from app.providers.base import AcquisitionProvider
 from app.providers.emit import EmitProvider
+from app.providers.landsat import LandsatProvider
 from app.providers.local import LocalDatasetProvider
 from app.providers.sentinel2 import Sentinel2Provider
 from app.registry.store import RegistryStore
@@ -46,6 +47,7 @@ def create_app(
     providers: dict[SensorType, AcquisitionProvider] = providers_override or {
         "sentinel2": Sentinel2Provider(cfg),
         "emit": EmitProvider(cfg),
+        "landsat": LandsatProvider(cfg),
     }
     local_provider = LocalDatasetProvider(cfg)
     cube_store = CubeStore(cfg.data_dir)
@@ -121,6 +123,14 @@ def create_app(
                     collection="C2408750690-LPCLOUD",
                     status="available" if creds["earthdata"] else "not_configured",
                     detail=emit_detail,
+                    last_checked_at=None,
+                ),
+                SourceStatus(
+                    id="landsat-c2-l2",
+                    label="Landsat 8/9 C2 L2",
+                    collection="landsat-c2-l2",
+                    status="available",
+                    detail="Planetary Computer public STAC catalog & COG windowing active (30 m + thermal ST_B10).",
                     last_checked_at=None,
                 ),
             ],

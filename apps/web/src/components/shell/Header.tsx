@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { Menu, RefreshCw } from "lucide-react";
+import { formatSensorShort } from "@/lib/formatters";
 import {
   REGION_CONTEXT_OPTIONS,
   useAtlas,
@@ -30,20 +31,18 @@ export function Header() {
       : "API unavailable";
 
   const sensorLabel = selectedScene
-    ? selectedScene.sensor === "sentinel2"
-      ? "S2 L2A"
-      : "EMIT L2A"
+    ? formatSensorShort(selectedScene.sensor)
     : null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-atlas-border bg-atlas-surface/90 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-atlas-border/70 bg-atlas-surface/85 backdrop-blur-xl">
       <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-atlas-border bg-atlas-skyTint text-atlas-text hover:bg-atlas-skySoft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary lg:hidden"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-atlas-border bg-atlas-skyTint text-atlas-text hover:bg-atlas-skySoft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary lg:hidden"
           >
             <Menu className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -67,7 +66,7 @@ export function Header() {
               id="atlas-region-select"
               value={regionId}
               onChange={(e) => setRegionId(e.target.value)}
-              className="h-8 max-w-[215px] rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="h-9 max-w-[225px] rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
             >
               <option value="">Select a region</option>
               {REGION_CONTEXT_OPTIONS.map((option) => (
@@ -82,11 +81,11 @@ export function Header() {
           </div>
 
           <div
-            className="hidden items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 py-1 text-xs md:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 py-1.5 text-xs md:inline-flex"
             aria-label="Selected observation context"
           >
             {sensorLabel && (
-              <span className="tabular-mono rounded bg-atlas-skySoft px-1.5 py-0.5 text-[11px] font-semibold text-atlas-primary">
+              <span className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[11px] font-semibold text-atlas-primary">
                 {sensorLabel}
               </span>
             )}
@@ -101,7 +100,7 @@ export function Header() {
             onClick={() => void refreshAll()}
             disabled={checkingHealth}
             aria-label="Refresh backend status and scene catalog"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 hover:bg-atlas-skySoft hover:text-atlas-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary disabled:opacity-60"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-atlas-border bg-atlas-skyTint px-3.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 hover:bg-atlas-skySoft hover:text-atlas-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary disabled:opacity-60"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 text-atlas-primary ${

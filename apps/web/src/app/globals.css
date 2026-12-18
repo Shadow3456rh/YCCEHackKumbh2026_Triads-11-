@@ -5,17 +5,17 @@
 :root {
   --atlas-background: #F1F4F8;
   --atlas-surface: #FFFFFF;
-  --atlas-border: #D5E2F4;
+  --atlas-border: #D9E5F5;
   --atlas-primary: #2457D6;
   --atlas-text: #142033;
   --atlas-muted: #4E607A;
-  --atlas-sky-tint: #F4F8FF;
-  --atlas-sky-soft: #E8F1FF;
+  --atlas-sky-tint: #F3F8FF;
+  --atlas-sky-soft: #E5EFFF;
   --atlas-space-deep: #0B1730;
   --atlas-space-mid: #122448;
   --atlas-space-border: #1E3A6E;
   --atlas-space-glow: #38BDF8;
-  --atlas-radius: 12px;
+  --atlas-radius: 20px;
   --atlas-severity-healthy: #2E7D32;
   --atlas-severity-mild: #D6A600;
   --atlas-severity-moderate: #DD751E;
@@ -28,10 +28,22 @@
 
 @layer components {
   .atlas-card {
-    background-color: var(--atlas-surface);
-    border: 1px solid var(--atlas-border);
+    background-color: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(209, 224, 245, 0.85);
     border-radius: var(--atlas-radius);
-    box-shadow: 0 1px 3px rgba(11, 23, 48, 0.05), 0 6px 18px rgba(36, 87, 214, 0.04);
+    box-shadow: 0 10px 30px -16px rgba(15, 39, 86, 0.16), 0 2px 8px rgba(36, 87, 214, 0.05);
+  }
+
+  .atlas-soft-panel {
+    background: linear-gradient(180deg, #F5F9FF 0%, #EBF3FF 100%);
+    border-radius: 16px;
+    border: 1px solid rgba(196, 217, 248, 0.55);
+  }
+
+  .atlas-sky-pill {
+    border-radius: 9999px;
+    border: 1px solid rgba(196, 217, 248, 0.85);
+    background-color: #F4F8FF;
   }
 }
 
@@ -39,6 +51,10 @@
   html,
   body {
     background-color: var(--atlas-background);
+    background-image:
+      radial-gradient(ellipse 70% 50% at 8% 0%, rgba(56, 189, 248, 0.10), transparent 60%),
+      radial-gradient(ellipse 65% 45% at 92% 10%, rgba(36, 87, 214, 0.09), transparent 60%),
+      radial-gradient(ellipse 55% 45% at 50% 100%, rgba(56, 189, 248, 0.07), transparent 65%);
     color: var(--atlas-text);
     font-family: var(--font-sans);
     overflow-x: hidden;
@@ -56,6 +72,25 @@
 .tabular-mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes atlas-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.atlas-enter {
+  animation: atlas-panel-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.atlas-enter-delay {
+  animation: atlas-panel-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {

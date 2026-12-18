@@ -49,6 +49,10 @@ def compute_naive_baseline(
         if band_id not in band_names:
             return np.zeros((h, w), dtype=bool)
         red = cube_bip[:, :, band_names.index(band_id)]
+    elif sensor == "landsat":
+        if "B4" not in band_names:
+            return np.zeros((h, w), dtype=bool)
+        red = cube_bip[:, :, band_names.index("B4")]
     else:
         win_name = str(base_cfg["emit_window"])
         win_range = tuple(cfg["emit_bandpass_windows_nm"][win_name]["range_nm"])

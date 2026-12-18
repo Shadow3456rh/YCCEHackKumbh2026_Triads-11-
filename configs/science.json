@@ -72,8 +72,13 @@
       "wavelengths_nm": [490.0, 560.0, 665.0, 705.0, 740.0, 783.0, 842.0, 865.0, 1100.0, 1250.0, 1610.0, 2190.0],
       "reflectance": [0.035, 0.065, 0.040, 0.110, 0.270, 0.350, 0.390, 0.405, 0.410, 0.350, 0.185, 0.085]
     },
+    "landsat": {
+      "bands": ["B2", "B3", "B4", "B5", "B6", "B7"],
+      "reflectance": [0.035, 0.065, 0.040, 0.405, 0.185, 0.085]
+    },
     "min_valid_bands_sentinel2": 4,
-    "min_valid_bands_emit": 12
+    "min_valid_bands_emit": 12,
+    "min_valid_bands_landsat": 4
   },
   "naive_baseline": {
     "name": "single_band_red_threshold_v1",

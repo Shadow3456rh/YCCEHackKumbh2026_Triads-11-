@@ -91,6 +91,8 @@ class SceneNormalizer:
 
         if record.sensor == "sentinel2":
             meta = self._normalize_sentinel2(record, aoi=aoi)
+        elif record.sensor == "landsat":
+            meta = self._normalize_landsat(record, aoi=aoi)
         else:
             meta = self._normalize_emit(record, aoi=aoi)
 
@@ -393,4 +395,209 @@ class SceneNormalizer:
             reflectance_bip=result.reflectance_bip,
             quality_class=result.valid_mask,
             valid_mask=result.valid_mask,
+        )
+
+    def _normalize_landsat(
+        self,
+        record: SceneRecord,
+        *,
+        aoi: AOIInput | None,
+    ) -> NormalizedCubeMetadata:
+        asset_by_band: dict[str, AssetReference] = {a.band_id: a for a in record.assets}
+        spectral_bands = ("B2", "B3", "B4", "B5", "B6", "B7")
+        band_centers = {
+            "B2": 482.0,
+            "B3": 562.0,
+            "B4": 655.0,
+            "B5": 865.0,
+            "B6": 1609.0,
+            "B7": 2201.0,
+        }
+        required = (*spectral_bands, "QA_PIXEL")
+
+        missing_files = [
+            b
+            for b in required
+            if b not in asset_by_band
+            or not asset_by_band[b].local_path
+            or not Path(asset_by_band[b].local_path or "").is_file()
+        ]
+        if missing_files:
+            raise ProviderError(
+                f"Landsat scene '{record.scene_id}' missing local files for normalization: "
+                f"{', '.join(missing_files)}",
+                error_code="MISSING_LOCAL_ASSET",
+                retryable=False,
+            )
+
+        qa_path = Path(asset_by_band["QA_PIXEL"].local_path or "")
+        with rasterio.open(qa_path) as qa_ref:
+            if qa_ref.crs is None:
+                raise ProviderError(
+                    "Landsat QA_PIXEL raster lacks CRS metadata.",
+                    error_code="MISSING_CRS",
+                    retryable=False,
+                )
+            ref_crs = qa_ref.crs
+            scene_bounds = (
+                float(qa_ref.bounds.left),
+                float(qa_ref.bounds.bottom),
+                float(qa_ref.bounds.right),
+                float(qa_ref.bounds.top),
+            )
+
+        partial_coverage = record.status == "partial_coverage"
+        target_bounds = scene_bounds
+        warnings = list(record.quality_warnings)
+
+        if aoi is not None:
+            min_lon, min_lat, max_lon, max_lat = aoi.to_bbox()
+            transformer = pyproj.Transformer.from_crs("EPSG:4326", ref_crs, always_xy=True)
+            xs, ys = transformer.transform(
+                [min_lon, max_lon, min_lon, max_lon],
+                [min_lat, min_lat, max_lat, max_lat],
+            )
+            aoi_proj = (min(xs), min(ys), max(xs), max(ys))
+            inter = (
+                max(scene_bounds[0], aoi_proj[0]),
+                max(scene_bounds[1], aoi_proj[1]),
+                min(scene_bounds[2], aoi_proj[2]),
+                min(scene_bounds[3], aoi_proj[3]),
+            )
+            if inter[0] >= inter[2] or inter[1] >= inter[3]:
+                raise ProviderError(
+                    "Requested AOI does not intersect Landsat scene bounds.",
+                    error_code="NO_PIXEL_OVERLAP",
+                    retryable=False,
+                )
+            target_bounds = inter
+
+        analysis_res = 30.0
+        target_grid = build_target_grid(
+            bounds=target_bounds,
+            crs=ref_crs,
+            resolution_m=analysis_res,
+        )
+        _check_cube_memory(
+            target_grid.height,
+            target_grid.width,
+            len(spectral_bands),
+            self._settings.max_memory_budget_mb,
+        )
+
+        cube_bip = np.full(
+            (target_grid.height, target_grid.width, len(spectral_bands)),
+            np.nan,
+            dtype=np.float32,
+        )
+        scale = 0.0000275
+        offset = -0.2
+        native_res_meta: dict[str, float] = {}
+
+        for idx, band_id in enumerate(spectral_bands):
+            band_path = Path(asset_by_band[band_id].local_path or "")
+            with rasterio.open(band_path) as src:
+                if src.crs is None:
+                    raise ProviderError(
+                        f"Landsat band '{band_id}' lacks CRS metadata.",
+                        error_code="MISSING_CRS",
+                        retryable=False,
+                    )
+                src_transformer = pyproj.Transformer.from_crs(ref_crs, src.crs, always_xy=True)
+                tb = target_grid.bounds
+                b_xs, b_ys = src_transformer.transform(
+                    [tb[0], tb[2], tb[0], tb[2]],
+                    [tb[1], tb[1], tb[3], tb[3]],
+                )
+                raw_win = from_bounds(min(b_xs), min(b_ys), max(b_xs), max(b_ys), src.transform)
+                col_off = max(0, int(np.floor(raw_win.col_off)) - 2)
+                row_off = max(0, int(np.floor(raw_win.row_off)) - 2)
+                col_end = min(src.width, int(np.ceil(raw_win.col_off + raw_win.width)) + 2)
+                row_end = min(src.height, int(np.ceil(raw_win.row_off + raw_win.height)) + 2)
+                win = Window(col_off, row_off, max(1, col_end - col_off), max(1, row_end - row_off))
+                raw_arr = src.read(1, window=win)
+                win_transform = src.window_transform(win)
+                nodata_val = src.nodata if src.nodata is not None else 0
+
+                if raw_arr.dtype.kind == "f":
+                    cal = raw_arr.astype(np.float32)
+                    cal[~np.isfinite(cal)] = np.nan
+                else:
+                    cal = raw_arr.astype(np.float32) * scale + offset
+                    cal[raw_arr == nodata_val] = np.nan
+                    cal[(cal < -0.05) | (cal > 1.5)] = np.nan
+
+                aligned = reproject_array_to_grid(
+                    src_array=cal,
+                    src_transform=win_transform,
+                    src_crs=src.crs,
+                    target_grid=target_grid,
+                    resampling="bilinear",
+                )
+                cube_bip[:, :, idx] = aligned
+                native_res_meta[band_id] = 30.0
+
+        # Align QA_PIXEL with nearest-neighbor resampling and map bits to SCL-compatible classes:
+        # 0=NoData/fill, 3=cloud shadow, 4=clear land, 6=water, 8=cloud/dilated/cirrus, 11=snow/ice.
+        with rasterio.open(qa_path) as qa_src:
+            raw_qa = qa_src.read(1)
+            qa_aligned = reproject_array_to_grid(
+                src_array=raw_qa.astype(np.float32),
+                src_transform=qa_src.transform,
+                src_crs=qa_src.crs,
+                target_grid=target_grid,
+                resampling="nearest",
+            )
+        qa_int = np.where(np.isfinite(qa_aligned), qa_aligned, 1.0).astype(np.uint16)
+        mapped_cls = np.full(qa_int.shape, 4, dtype=np.uint8)
+        mapped_cls[(qa_int & (1 << 0)) != 0] = 0  # Fill
+        mapped_cls[(qa_int & (1 << 7)) != 0] = 6  # Water
+        mapped_cls[(qa_int & (1 << 5)) != 0] = 11  # Snow
+        mapped_cls[(qa_int & (1 << 4)) != 0] = 3  # Cloud shadow
+        mapped_cls[(qa_int & ((1 << 1) | (1 << 2) | (1 << 3))) != 0] = 8  # Dilated/Cirrus/Cloud
+
+        valid_mask = (mapped_cls != 0) & np.isfinite(cube_bip).any(axis=2)
+        bbox_wgs84 = _bounds_to_wgs84(target_grid.bounds, target_grid.crs)
+
+        meta = NormalizedCubeMetadata(
+            scene_id=record.scene_id,
+            sensor="landsat",
+            product=record.product,
+            version=record.version,
+            acquired_at=record.acquired_at,
+            normalized_at=datetime.now(UTC),
+            pipeline_version=self._settings.pipeline_version,
+            crs=str(target_grid.crs),
+            transform=(
+                target_grid.transform.a,
+                target_grid.transform.b,
+                target_grid.transform.c,
+                target_grid.transform.d,
+                target_grid.transform.e,
+                target_grid.transform.f,
+            ),
+            width=target_grid.width,
+            height=target_grid.height,
+            band_count=len(spectral_bands),
+            analysis_resolution_m=analysis_res,
+            native_resolutions_m=native_res_meta,
+            bands=list(spectral_bands),
+            wavelengths_nm=[band_centers[b] for b in spectral_bands],
+            good_wavelengths=[True] * len(spectral_bands),
+            scale_offset_applied={"reflectance": {"scale": scale, "offset": offset}},
+            bbox_wgs84=bbox_wgs84,
+            partial_coverage=partial_coverage,
+            quality_layer="QA_PIXEL",
+            reflectance_mmap_path="",
+            quality_tif_path="",
+            cube_meta_path="",
+            reflectance_sha256="",
+            quality_sha256="",
+            quality_warnings=warnings,
+        )
+        return self._cube_store.write_cube(
+            metadata=meta,
+            reflectance_bip=cube_bip,
+            quality_class=mapped_cls,
+            valid_mask=valid_mask,
         )

@@ -207,7 +207,7 @@ export function DistrictReportsView() {
                 type="button"
                 disabled={!report || exportingFormat !== null}
                 onClick={() => void handleExport(fmt)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-atlas-primary bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-primary transition-colors hover:bg-atlas-primary/5 disabled:border-atlas-border disabled:text-atlas-muted disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-full border border-atlas-primary bg-atlas-skyTint px-3.5 py-1.5 text-xs font-medium text-atlas-primary transition-colors hover:bg-atlas-primary hover:text-white disabled:border-atlas-border disabled:bg-atlas-surface disabled:text-atlas-muted disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -313,16 +313,16 @@ export function DistrictReportsView() {
 
       {report && ab ? (
         <>
-          <section className="atlas-card bg-atlas-skyTint/60 p-4 text-xs">
+          <section className="atlas-soft-panel p-5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-atlas-text">
-                Field Summary
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-primary">
+                Field Summary · Common Health Score
               </span>
-              <span className="tabular-mono text-[11px] text-atlas-muted">
-                Ready in {report.timing_ms.toFixed(0)} ms
+              <span className="tabular-mono rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-atlas-primary">
+                {Math.max(0, Math.round(100 - ab.potential_stress_pct_of_eligible))} / 100
               </span>
             </div>
-            <p className="mt-1.5 text-sm font-medium leading-relaxed text-atlas-text">
+            <p className="mt-2 text-sm font-semibold leading-relaxed text-atlas-text">
               {ab.analyzed_agricultural_area_ha.toFixed(1)} ha of cropland checked —{" "}
               {ab.total_potential_stress_area_ha.toFixed(1)} ha shows stress and{" "}
               {ab.severe_stress_area_ha.toFixed(1)} ha needs priority inspection.
@@ -330,14 +330,17 @@ export function DistrictReportsView() {
             <p className="mt-1 text-xs text-atlas-muted">
               {report.headline_summary}
             </p>
+            <p className="tabular-mono mt-1.5 text-[10px] text-atlas-muted">
+              Ready in {report.timing_ms.toFixed(0)} ms
+            </p>
           </section>
 
           {/* Exact Area & Denominator Cards */}
           <section
             aria-label="Zonal denominators and area reconciliation"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
           >
-            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
+            <div className="atlas-card bg-[linear-gradient(180deg,#FFFFFF_0%,#F4F8FF_100%)] p-4 text-xs">
               <p className="text-atlas-muted">Crop Area Checked</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.analyzed_agricultural_area_ha.toFixed(1)} ha
@@ -347,7 +350,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
+            <div className="atlas-card bg-[linear-gradient(180deg,#FFFFFF_0%,#F4F8FF_100%)] p-4 text-xs">
               <p className="text-atlas-muted">Stressed Crop Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.total_potential_stress_area_ha.toFixed(1)} ha
@@ -358,7 +361,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
+            <div className="atlas-card bg-[linear-gradient(180deg,#FFFFFF_0%,#F4F8FF_100%)] p-4 text-xs">
               <p className="text-atlas-muted">Clear Sky Land</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.usable_coverage_pct_of_observed.toFixed(1)}% clear
@@ -368,7 +371,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
+            <div className="atlas-card bg-[linear-gradient(180deg,#FFFFFF_0%,#F4F8FF_100%)] p-4 text-xs">
               <p className="text-atlas-muted">Total Selected Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.total_region_area_ha.toFixed(1)} ha
@@ -608,13 +611,25 @@ export function DistrictReportsView() {
                 · {report.provenance.analysis_resolution_m} m detail
               </p>
               <details className="pt-1 text-[11px] text-atlas-muted">
-                <summary className="cursor-pointer font-medium text-atlas-primary">
-                  Technical details
+                <summary className="cursor-pointer font-semibold text-atlas-primary">
+                  All Technical Scores &amp; Source Details
                 </summary>
-                <p className="tabular-mono mt-1 break-all">
-                  {report.provenance.scene_id} · {report.provenance.crs} · Pipeline{" "}
-                  {report.provenance.pipeline_version}
-                </p>
+                <div className="mt-1.5 space-y-1">
+                  <p className="tabular-mono break-all">
+                    {report.provenance.scene_id} · {report.provenance.crs} ·{" "}
+                    {report.provenance.band_count} bands · Pipeline{" "}
+                    {report.provenance.pipeline_version}
+                  </p>
+                  <p>
+                    Area method: {ab.area_calculation_method} · Reconciled:{" "}
+                    {ab.reconciliation_ok ? "Yes" : "No"}
+                  </p>
+                  <p>
+                    {report.provenance.sensor === "landsat"
+                      ? "Common Score Weights (Landsat): NDVI 35.7% · NDMI 35.7% · SAM 28.6% (no red-edge band)."
+                      : "Common Score Weights: NDVI 25% · NDRE 30% · NDMI 25% · SAM 20%."}
+                  </p>
+                </div>
               </details>
             </div>
 

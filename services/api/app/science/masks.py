@@ -75,7 +75,7 @@ def compute_valid_wavelength_mask(
 ) -> np.ndarray:
     """Return per-band boolean mask separating bad/water-vapor bands from pixel exclusion."""
     good = np.asarray(good_wavelengths, dtype=bool)
-    if sensor == "sentinel2":
+    if sensor in {"sentinel2", "landsat"}:
         return good
 
     wl = np.asarray(wavelengths_nm, dtype=np.float64)
@@ -104,6 +104,14 @@ def _extract_confounder_channels(
         green = cube_bip[:, :, idx_map["B03"]] if "B03" in idx_map else nan_arr
         red = cube_bip[:, :, idx_map["B04"]] if "B04" in idx_map else nan_arr
         swir1 = cube_bip[:, :, idx_map["B11"]] if "B11" in idx_map else nan_arr
+        return blue, green, red, swir1
+
+    if sensor == "landsat":
+        idx_map = {b: i for i, b in enumerate(band_names)}
+        blue = cube_bip[:, :, idx_map["B2"]] if "B2" in idx_map else nan_arr
+        green = cube_bip[:, :, idx_map["B3"]] if "B3" in idx_map else nan_arr
+        red = cube_bip[:, :, idx_map["B4"]] if "B4" in idx_map else nan_arr
+        swir1 = cube_bip[:, :, idx_map["B6"]] if "B6" in idx_map else nan_arr
         return blue, green, red, swir1
 
     win_cfg = load_science_config()["emit_bandpass_windows_nm"]
@@ -142,6 +150,7 @@ def compute_confounder_masks(
 
     if (
         use_rust
+        and sensor != "landsat"
         and _rust_ext is not None
         and hasattr(_rust_ext, "compute_confounder_masks_f32")
         and (h * w) >= 64
@@ -239,7 +248,7 @@ def compute_confounder_masks(
     q_arr = np.asarray(quality_class, dtype=np.int32)
     valid_data = np.asarray(valid_data_mask, dtype=bool) & np.isfinite(cube_bip).any(axis=2)
 
-    if sensor == "sentinel2":
+    if sensor in {"sentinel2", "landsat"}:
         scl_pol = cfg["scl_policy"]
         nodata_mask = (~valid_data) | np.isin(q_arr, scl_pol["excluded_nodata"])
         cloud_mask = np.isin(q_arr, scl_pol["excluded_cloud"])
@@ -310,13 +319,17 @@ def compute_confounder_masks(
         & (~has_crop_history_roof)
     )
 
+    ndre_soil_ok = (
+        np.ones((h, w), dtype=bool)
+        if sensor == "landsat"
+        else (np.isfinite(indices.ndre) & (indices.ndre <= float(soil_cfg["ndre_max"])))
+    )
     bare_soil = (
         valid_obs
         & (~bright_roof)
-        & np.isfinite(indices.ndre)
         & np.isfinite(indices.bsi)
         & (indices.ndvi <= float(soil_cfg["ndvi_max"]))
-        & (indices.ndre <= float(soil_cfg["ndre_max"]))
+        & ndre_soil_ok
         & (indices.bsi >= float(soil_cfg["bsi_min"]))
         & (~has_crop_history_soil)
     )

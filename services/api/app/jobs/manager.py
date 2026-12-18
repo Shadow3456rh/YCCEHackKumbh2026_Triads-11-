@@ -49,14 +49,16 @@ class JobManager:
 
     def search_catalog(self, request: SceneSearchRequest) -> SceneSearchResponse:
         target_sensors: list[SensorType] = (
-            ["sentinel2", "emit"] if request.sensor == "all" else [request.sensor]
+            ["sentinel2", "emit", "landsat"] if request.sensor == "all" else [request.sensor]
         )
         all_records: list[SceneRecord] = []
         statuses: list[ProviderSearchStatus] = []
         next_tokens: list[str] = []
 
         for sensor in target_sensors:
-            provider = self._providers[sensor]
+            provider = self._providers.get(sensor)
+            if provider is None:
+                continue
             checked_at = datetime.now(UTC)
             try:
                 records, next_tok = provider.search(request)
@@ -235,7 +237,7 @@ class JobManager:
         )
 
         target_sensors: list[SensorType] = (
-            ["sentinel2", "emit"] if request.sensor == "all" else [request.sensor]
+            ["sentinel2", "emit", "landsat"] if request.sensor == "all" else [request.sensor]
         )
         search_req = SceneSearchRequest(
             sensor=request.sensor,

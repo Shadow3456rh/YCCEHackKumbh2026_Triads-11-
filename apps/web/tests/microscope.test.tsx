@@ -278,7 +278,7 @@ describe("Spectral Microscope Component Behavior", () => {
     expect(points).toHaveLength(6);
     expect(points[5]).toHaveAttribute("data-band-id", "B11");
     expect(points[5]).toHaveAttribute("data-reflectance", "null");
-    expect(screen.getByText("0.6975")).toBeInTheDocument();
+    expect(screen.getAllByText("0.6975").length).toBeGreaterThanOrEqual(1);
 
     // Now query an excluded cloud coordinate and ensure raw spectrum stays visible.
     fireEvent.change(screen.getByLabelText("Pixel longitude"), {
@@ -430,7 +430,7 @@ describe("Spectral Microscope Component Behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: "Inspect Pixel" }));
 
     await waitFor(() =>
-      expect(screen.getByText("0.4444")).toBeInTheDocument(),
+      expect(screen.getAllByText("0.4444").length).toBeGreaterThanOrEqual(1),
     );
 
     // Resolve delayed request #1 late with distinct stale value 0.9999
@@ -453,7 +453,7 @@ describe("Spectral Microscope Component Behavior", () => {
     } as unknown as Response);
 
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("0.4444")).toBeInTheDocument();
+    expect(screen.getAllByText("0.4444").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("0.9999")).not.toBeInTheDocument();
   });
 });

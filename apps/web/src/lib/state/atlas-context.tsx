@@ -21,6 +21,7 @@ import type {
   AnalysisSummaryResponse,
   SceneRecord,
   SceneTileMetadataResponse,
+  SearchSensorFilter,
   TileLayerType,
 } from "@/lib/api/types";
 
@@ -69,6 +70,8 @@ interface AtlasContextValue {
   customRegion: RegionOption | null;
   setCustomRegion: (region: RegionOption | null) => void;
   selectedRegion: RegionOption | null;
+  selectedSensor: SearchSensorFilter;
+  setSelectedSensor: (sensor: SearchSensorFilter) => void;
   mode: AcquisitionMode;
   setMode: (mode: AcquisitionMode) => void;
   scenes: SceneRecord[];
@@ -126,6 +129,8 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   const [customRegion, setCustomRegionState] = useState<RegionOption | null>(
     null,
   );
+  const [selectedSensor, setSelectedSensor] =
+    useState<SearchSensorFilter>("all");
   const [mode, setMode] = useState<AcquisitionMode>("live");
   const [scenes, setScenes] = useState<SceneRecord[]>([]);
   const [loadingScenes, setLoadingScenes] = useState<boolean>(false);
@@ -382,6 +387,8 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       customRegion,
       setCustomRegion,
       selectedRegion,
+      selectedSensor,
+      setSelectedSensor,
       mode,
       setMode,
       scenes,
@@ -419,6 +426,7 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       customRegion,
       setCustomRegion,
       selectedRegion,
+      selectedSensor,
       mode,
       scenes,
       loadingScenes,

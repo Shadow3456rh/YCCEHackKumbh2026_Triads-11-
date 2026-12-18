@@ -13,6 +13,7 @@ from app.science.config import load_science_config
 from app.science.indices import (
     SpectralIndices,
     compute_emit_indices,
+    compute_landsat_indices,
     compute_sentinel2_indices,
 )
 from app.science.masks import (
@@ -91,6 +92,8 @@ class SpectralScienceEngine:
 
         if sensor == "sentinel2":
             indices = compute_sentinel2_indices(cube_bip, band_names)
+        elif sensor == "landsat":
+            indices = compute_landsat_indices(cube_bip, band_names)
         else:
             indices = compute_emit_indices(cube_bip, wavelengths_nm, valid_band_mask)
 
@@ -123,6 +126,7 @@ class SpectralScienceEngine:
             indices=indices,
             sam_angle=sam_angle,
             mask_result=masks,
+            use_rust=(sensor != "landsat"),
         )
         naive_flagged = compute_naive_baseline(
             cube_bip=cube_bip,

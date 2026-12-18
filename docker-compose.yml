@@ -43,6 +43,8 @@ services:
     environment:
       API_INTERNAL_URL: "http://api:8000"
       NEXT_PUBLIC_API_BASE_URL: "/api/backend"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-3.5-flash-lite}"
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
     depends_on:

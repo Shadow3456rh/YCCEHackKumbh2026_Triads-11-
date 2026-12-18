@@ -127,6 +127,47 @@ def compute_sentinel2_indices(
     )
 
 
+def compute_landsat_indices(
+    cube_bip: np.ndarray,
+    band_names: list[str],
+) -> SpectralIndices:
+    """Compute NDVI, NDMI, and BSI from Landsat 8/9 C2 L2 bands.
+
+    Landsat 8/9 lacks a red-edge band (705 nm), so NDRE, CI_red_edge, and
+    red_edge_slope are honestly returned as NaN / None.
+    """
+    h, w, _ = cube_bip.shape
+    idx_map = {name: i for i, name in enumerate(band_names)}
+
+    def _band(name: str) -> np.ndarray | None:
+        pos = idx_map.get(name)
+        return cube_bip[:, :, pos] if pos is not None else None
+
+    b2 = _band("B2")
+    b4 = _band("B4")
+    b5 = _band("B5")
+    b6 = _band("B6")
+
+    ndvi = safe_norm_diff(b5, b4) if (b5 is not None and b4 is not None) else _empty_nan((h, w))
+    ndmi = safe_norm_diff(b5, b6) if (b5 is not None and b6 is not None) else _empty_nan((h, w))
+
+    if b6 is not None and b4 is not None and b5 is not None and b2 is not None:
+        bsi_num = b6.astype(np.float64) + b4.astype(np.float64)
+        bsi_den = b5.astype(np.float64) + b2.astype(np.float64)
+        bsi = safe_norm_diff(bsi_num, bsi_den)
+    else:
+        bsi = _empty_nan((h, w))
+
+    return SpectralIndices(
+        ndvi=ndvi,
+        ndre=_empty_nan((h, w)),
+        ndmi=ndmi,
+        ci_red_edge=_empty_nan((h, w)),
+        bsi=bsi,
+        red_edge_slope=None,
+    )
+
+
 def aggregate_emit_window(
     cube_bip: np.ndarray,
     wavelengths_nm: list[float],

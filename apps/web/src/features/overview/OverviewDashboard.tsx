@@ -12,21 +12,30 @@ import {
   formatSceneAge,
   formatSceneOptionLabel,
   formatSensorName,
+  SATELLITE_SELECTOR_OPTIONS,
   sceneStatusTag,
   SEVERITY_COLORS,
   severityLabel,
   sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
+import type { SearchSensorFilter } from "@/lib/api/types";
 import { formatCoordinates, type SelectedLocationInfo } from "@/lib/geo/location";
-import { useAtlas } from "@/lib/state/atlas-context";
+import {
+  REGION_CONTEXT_OPTIONS,
+  useAtlas,
+} from "@/lib/state/atlas-context";
 
 export function OverviewDashboard() {
   const router = useRouter();
   const {
+    regionId,
+    setRegionId,
+    customRegion,
     selectedRegion,
     setCustomRegion,
-    mode,
+    selectedSensor,
+    setSelectedSensor,
     scenes,
     loadingScenes,
     scenesError,
@@ -89,10 +98,23 @@ export function OverviewDashboard() {
   ];
 
   const sortedScenes = useMemo(() => sortScenesForUi(scenes), [scenes]);
-  const latestReadyScene = useMemo(
-    () => sortedScenes.find((scene) => scene.is_prepared) ?? null,
-    [sortedScenes],
+  const filteredScenes = useMemo(
+    () =>
+      selectedSensor === "all"
+        ? sortedScenes
+        : sortedScenes.filter((scene) => scene.sensor === selectedSensor),
+    [sortedScenes, selectedSensor],
   );
+  const latestReadyScene = useMemo(
+    () =>
+      filteredScenes.find((scene) => scene.is_prepared) ??
+      sortedScenes.find((scene) => scene.is_prepared) ??
+      null,
+    [filteredScenes, sortedScenes],
+  );
+  const activeSatelliteMeta =
+    SATELLITE_SELECTOR_OPTIONS.find((opt) => opt.id === selectedSensor) ??
+    SATELLITE_SELECTOR_OPTIONS[0];
 
   const severityRows = summary
     ? [
@@ -170,64 +192,99 @@ export function OverviewDashboard() {
   );
 
   return (
-    <div className="space-y-3.5">
-      {/* Compact observation strip */}
+    <div className="space-y-4">
+      {/* Side-by-side Select Region, Satellite, and Satellite Image bar */}
       <section
         aria-label="Observation context"
-        className="atlas-card flex flex-wrap items-center justify-between gap-2.5 bg-atlas-skyTint/70 px-4 py-2.5 text-xs"
+        className="atlas-card grid grid-cols-1 gap-3 bg-[linear-gradient(135deg,#FFFFFF_0%,#F2F7FF_100%)] p-4 md:grid-cols-12"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <div>
-            <span className="text-atlas-muted">Region: </span>
-            <span className="font-medium text-atlas-text">
-              {formatRegionDisplay(selectedRegion)}
+        <label className="space-y-1.5 text-xs md:col-span-4">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+              Select Region
             </span>
+            {selectedRegion && (
+              <span className="truncate text-[10px] font-medium text-atlas-primary">
+                {formatRegionDisplay(selectedRegion)}
+              </span>
+            )}
           </div>
-          <div>
-            <span className="text-atlas-muted">Mode: </span>
-            <span className="font-medium capitalize text-atlas-text">
-              {mode}
+          <select
+            id="overview-region-select"
+            value={regionId}
+            onChange={(e) => setRegionId(e.target.value)}
+            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+          >
+            <option value="">Choose a farming region</option>
+            {REGION_CONTEXT_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+            {customRegion && (
+              <option value={customRegion.id}>{customRegion.label}</option>
+            )}
+          </select>
+        </label>
+
+        <label className="space-y-1.5 text-xs md:col-span-3">
+          <span className="block pl-1 text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+            Satellite
+          </span>
+          <select
+            id="overview-satellite-select"
+            value={selectedSensor}
+            onChange={(e) =>
+              setSelectedSensor(e.target.value as SearchSensorFilter)
+            }
+            title={activeSatelliteMeta.summary}
+            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+          >
+            {SATELLITE_SELECTOR_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="space-y-1.5 text-xs md:col-span-5">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+              Satellite Image
             </span>
+            {selectedScene && (
+              <span className="tabular-mono text-[10px] font-medium text-atlas-primary">
+                {selectedDate} · {formatSceneAge(selectedScene.acquired_at)}
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="overview-scene-select" className="text-atlas-muted">
-              Satellite Image:
-            </label>
-            <select
-              id="overview-scene-select"
-              value={selectedSceneId ?? ""}
-              onChange={(e) => selectScene(e.target.value || null)}
-              className="h-7 max-w-[270px] rounded-md border border-atlas-border bg-atlas-surface px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
-            >
-              <option value="">No image selected</option>
-              {sortedScenes.map((scene) => (
-                <option key={scene.scene_id} value={scene.scene_id}>
-                  {formatSceneOptionLabel(scene)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span className="text-atlas-muted">Date: </span>
-            <span className="tabular-mono text-atlas-text">
-              {selectedScene
-                ? `${selectedDate} · ${formatSceneAge(selectedScene.acquired_at)}`
-                : selectedDate ?? "—"}
-            </span>
-          </div>
-        </div>
+          <select
+            id="overview-scene-select"
+            value={selectedSceneId ?? ""}
+            onChange={(e) => selectScene(e.target.value || null)}
+            className="h-10 w-full rounded-full border border-atlas-border bg-white px-4 text-xs font-medium text-atlas-text shadow-sm transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+          >
+            <option value="">No image selected</option>
+            {filteredScenes.map((scene) => (
+              <option key={scene.scene_id} value={scene.scene_id}>
+                {formatSceneOptionLabel(scene)}
+              </option>
+            ))}
+          </select>
+        </label>
       </section>
 
       {!selectedSceneId && latestReadyScene && (
         <section
           aria-label="Quick start orbital map"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-atlas border border-atlas-primary/25 bg-[linear-gradient(135deg,#0B1730_0%,#152C5B_100%)] px-4 py-3 text-white shadow-sm"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-atlas-spaceBorder/40 bg-[linear-gradient(135deg,#0B1730_0%,#153166_60%,#1B438F_100%)] px-5 py-3.5 text-white shadow-[0_14px_34px_-16px_rgba(11,23,48,0.45)]"
         >
           <div className="min-w-0 space-y-0.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
               Quick Start
             </p>
-            <p className="text-xs text-slate-200">
+            <p className="text-sm text-slate-100">
               Open the latest ready{" "}
               <span className="font-semibold text-white">
                 {formatSensorName(latestReadyScene.sensor)}
@@ -242,7 +299,7 @@ export function OverviewDashboard() {
           <button
             type="button"
             onClick={() => selectScene(latestReadyScene.scene_id)}
-            className="inline-flex h-8 shrink-0 items-center rounded-lg bg-atlas-spaceGlow px-3.5 text-xs font-semibold text-atlas-spaceDeep transition-colors hover:bg-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="inline-flex h-9 shrink-0 items-center rounded-full bg-atlas-spaceGlow px-5 text-xs font-semibold text-atlas-spaceDeep shadow-sm transition-colors hover:bg-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             Open Latest Map
           </button>
@@ -259,12 +316,12 @@ export function OverviewDashboard() {
       {/* Four concise farmer-readable summary metrics */}
       <section
         aria-label="Regional summary metrics"
-        className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+        className="grid grid-cols-2 gap-3.5 xl:grid-cols-4"
       >
         {metrics.map((metric) => (
           <div
             key={metric.id}
-            className="atlas-card border-t-2 border-t-atlas-primary/70 px-4 py-3"
+            className="atlas-card bg-[linear-gradient(180deg,#FFFFFF_0%,#F4F8FF_100%)] px-5 py-4"
           >
             <p className="text-xs font-medium text-atlas-muted">
               {metric.label}
@@ -273,11 +330,11 @@ export function OverviewDashboard() {
               <span className="font-heading text-xl font-bold tracking-tight text-atlas-text">
                 {loadingSummary && selectedSceneId ? "Computing…" : metric.value}
               </span>
-              <span className="tabular-mono text-xs text-atlas-muted">
+              <span className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[11px] font-medium text-atlas-primary">
                 {summary ? metric.unit : `— ${metric.unit}`}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-atlas-muted">{metric.reason}</p>
+            <p className="mt-1.5 text-[11px] text-atlas-muted">{metric.reason}</p>
           </div>
         ))}
       </section>
@@ -286,7 +343,7 @@ export function OverviewDashboard() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section
           aria-label="Map workspace"
-          className="atlas-card flex flex-col gap-3 p-4 lg:col-span-8"
+          className="atlas-card flex flex-col gap-3.5 p-5 lg:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -301,7 +358,7 @@ export function OverviewDashboard() {
             <div
               role="group"
               aria-label="Overview map layer"
-              className="inline-flex rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
+              className="inline-flex rounded-full border border-atlas-border bg-atlas-skySoft p-1 text-xs"
             >
               {TILE_LAYERS.map((layer) => {
                 const active = activeLayer === layer.id;
@@ -311,7 +368,7 @@ export function OverviewDashboard() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setActiveLayer(layer.id)}
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                    className={`rounded-full px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                       active
                         ? "bg-atlas-primary text-white shadow-sm"
                         : "text-atlas-muted hover:text-atlas-text"
@@ -362,9 +419,9 @@ export function OverviewDashboard() {
         {/* Merged Right Panel: Field Health Breakdown + Observation Dates */}
         <section
           aria-label="Severity distribution and status"
-          className="atlas-card flex flex-col justify-between gap-4 p-4 lg:col-span-4"
+          className="atlas-card flex flex-col justify-between gap-4 p-5 lg:col-span-4"
         >
-          <div className="space-y-3.5">
+          <div className="space-y-4">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
                 Field Health &amp; Dates
@@ -379,22 +436,25 @@ export function OverviewDashboard() {
             {summary ? (
               <div className="space-y-3">
                 {healthyCropPct !== null && stressedCropPct !== null && (
-                  <div className="space-y-1.5 rounded-lg border border-atlas-border bg-atlas-bg/60 p-3 text-xs">
+                  <div className="atlas-soft-panel space-y-1.5 p-3.5 text-xs">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-semibold text-atlas-text">
-                        Eligible Crop Health
+                        Common Crop Health
                       </span>
-                      <span className="tabular-mono font-bold text-atlas-text">
-                        {healthyCropPct.toFixed(0)}% Healthy ·{" "}
-                        {stressedCropPct.toFixed(0)}% Stressed
+                      <span className="tabular-mono font-bold text-atlas-primary">
+                        {healthyCropPct.toFixed(0)} / 100
                       </span>
                     </div>
+                    <p className="text-[11px] font-medium text-atlas-text">
+                      {healthyCropPct.toFixed(0)}% Healthy ·{" "}
+                      {stressedCropPct.toFixed(0)}% Stressed
+                    </p>
                     <p className="text-[11px] leading-relaxed text-atlas-muted">
                       {stressedCropPct < 20
-                        ? "Most active cropland in this scene looks healthy."
+                        ? "Most active cropland in this image looks healthy."
                         : stressedCropPct < 45
-                          ? "Some mild-to-moderate stress patches found; click orange/red areas on the map to inspect."
-                          : "Widespread stress detected; inspect orange/red zones in Spectral Microscope."}
+                          ? "Some stress patches found; click orange/red areas to inspect."
+                          : "Widespread stress detected; check orange/red zones first."}
                     </p>
                   </div>
                 )}
@@ -414,7 +474,7 @@ export function OverviewDashboard() {
                           {pct.toFixed(1)}%
                         </span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-atlas-bg">
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-atlas-skySoft">
                         <div
                           className="h-full rounded-full transition-[width] duration-300"
                           style={{
@@ -430,48 +490,44 @@ export function OverviewDashboard() {
                 })}
               </div>
             ) : (
-              <dl className="space-y-2 text-xs">
-                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
+              <dl className="atlas-soft-panel space-y-2 p-3.5 text-xs">
+                <div className="flex items-center justify-between border-b border-atlas-border/60 pb-1.5">
                   <dt className="text-atlas-muted">System</dt>
-                  <dd className="tabular-mono text-atlas-text">
+                  <dd className="tabular-mono font-medium text-atlas-text">
                     {health?.reachable
                       ? "Ready"
                       : health?.error ?? "Checking..."}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
+                <div className="flex items-center justify-between border-b border-atlas-border/60 pb-1.5">
                   <dt className="text-atlas-muted">Saved Images</dt>
-                  <dd className="tabular-mono text-atlas-text">
-                    {loadingScenes
-                      ? "Loading..."
-                      : `${scenes.length}`}
+                  <dd className="tabular-mono font-medium text-atlas-text">
+                    {loadingScenes ? "Loading..." : `${scenes.length}`}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between border-b border-atlas-border pb-1.5">
-                  <dt className="text-atlas-muted">NASA Access</dt>
-                  <dd className="tabular-mono text-atlas-text">
+                <div className="flex items-center justify-between">
+                  <dt className="text-atlas-muted">Satellites Active</dt>
+                  <dd className="tabular-mono font-medium text-atlas-primary">
                     {health?.reachable
-                      ? health.data?.credentials_configured.earthdata
-                        ? "Ready"
-                        : "Not set"
-                      : "Unknown"}
+                      ? `${health.data?.sources.filter((s) => s.status === "available").length ?? 2} / 3`
+                      : "—"}
                   </dd>
                 </div>
                 {summaryError && selectedSceneId && (
-                  <p className="text-atlas-muted">{summaryError}</p>
+                  <p className="pt-1 text-atlas-muted">{summaryError}</p>
                 )}
               </dl>
             )}
 
             {/* Merged Observation Dates */}
-            <div className="space-y-2 border-t border-atlas-border pt-3">
+            <div className="space-y-2.5 border-t border-atlas-border/60 pt-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-xs font-semibold text-atlas-text">
                     Available Images
                   </h3>
-                  <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
-                    {scenes.length}
+                  <span className="tabular-mono rounded-full bg-atlas-skySoft px-2 py-0.5 text-[10px] font-medium text-atlas-primary">
+                    {filteredScenes.length}
                   </span>
                 </div>
                 <Link
@@ -481,13 +537,13 @@ export function OverviewDashboard() {
                   Find More →
                 </Link>
               </div>
-              {sortedScenes.length === 0 ? (
+              {filteredScenes.length === 0 ? (
                 <p className="text-xs text-atlas-muted">
-                  No images saved yet. Open Data Explorer to find or add one.
+                  No images saved for this satellite yet. Open Data Explorer to find or add one.
                 </p>
               ) : (
-                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                  {sortedScenes.map((scene) => {
+                <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                  {filteredScenes.map((scene) => {
                     const active = scene.scene_id === selectedSceneId;
                     return (
                       <button
@@ -495,10 +551,10 @@ export function OverviewDashboard() {
                         type="button"
                         onClick={() => selectScene(scene.scene_id)}
                         aria-pressed={active}
-                        className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                        className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                           active
-                            ? "border-atlas-primary bg-atlas-skySoft"
-                            : "border-atlas-border bg-atlas-skyTint/60 hover:border-atlas-primary/50 hover:bg-atlas-skySoft/60"
+                            ? "border border-atlas-primary/60 bg-atlas-skySoft shadow-sm"
+                            : "border border-transparent bg-atlas-skyTint/80 hover:border-atlas-primary/35 hover:bg-atlas-skySoft/70"
                         }`}
                       >
                         <div>
@@ -513,10 +569,10 @@ export function OverviewDashboard() {
                           </span>
                         </div>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
                             scene.is_prepared
-                              ? "bg-atlas-primary/10 text-atlas-primary"
-                              : "bg-atlas-surface text-atlas-muted border border-atlas-border"
+                              ? "bg-atlas-primary text-white"
+                              : "bg-white text-atlas-muted"
                           }`}
                         >
                           {sceneStatusTag(scene)}

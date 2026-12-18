@@ -104,16 +104,24 @@ function SidebarContent({
   const emitSource = health?.data?.sources.find(
     (s) => s.id === "nasa-emit-l2a",
   );
+  const landsatSource = health?.data?.sources.find(
+    (s) => s.id === "landsat-c2-l2",
+  );
 
   const s2Scenes = scenes.filter((s) => s.sensor === "sentinel2");
   const emitScenes = scenes.filter((s) => s.sensor === "emit");
+  const landsatScenes = scenes.filter((s) => s.sensor === "landsat");
   const latestS2 = s2Scenes[0]?.acquired_at ?? null;
   const latestEmit = emitScenes[0]?.acquired_at ?? null;
+  const latestLandsat = landsatScenes[0]?.acquired_at ?? null;
 
   const s2Online = Boolean(health?.reachable);
   const emitReady =
     Boolean(health?.reachable) &&
     (emitSource?.status === "available" || emitScenes.length > 0);
+  const landsatReady =
+    Boolean(health?.reachable) &&
+    (landsatSource?.status === "available" || landsatScenes.length > 0);
 
   return (
     <div className="flex min-h-full flex-col justify-between bg-atlas-spaceDeep bg-[radial-gradient(ellipse_at_top_left,rgba(56,189,248,0.16),transparent_58%)] text-white">
@@ -225,8 +233,8 @@ function SidebarContent({
             <button
               type="button"
               onClick={toggleSidebar}
-              aria-label="Satellite sources: Sentinel-2 L2A and NASA EMIT L2A. Expand sidebar for details."
-              title="Satellite sources: Sentinel-2 L2A & NASA EMIT L2A"
+              aria-label="Satellite sources: Sentinel-2 L2A, NASA EMIT L2A, and Landsat 8/9. Expand sidebar for details."
+              title="Satellite sources: Sentinel-2, NASA EMIT & Landsat 8/9"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid text-atlas-spaceGlow hover:bg-atlas-spaceMid/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
             >
               <Satellite className="h-4 w-4" aria-hidden="true" />
@@ -239,7 +247,7 @@ function SidebarContent({
               <span>Satellite Sources</span>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-atlas-spaceBorder bg-atlas-spaceMid/90 p-2.5 text-xs">
+            <div className="space-y-2 rounded-2xl border border-atlas-spaceBorder/80 bg-atlas-spaceMid/85 p-3 text-xs">
               <div>
                 <div className="flex items-center justify-between gap-1">
                   <span className="flex items-center gap-1.5 font-medium text-white">
@@ -265,7 +273,7 @@ function SidebarContent({
                 </p>
               </div>
 
-              <div className="border-t border-atlas-spaceBorder pt-2">
+              <div className="border-t border-atlas-spaceBorder/70 pt-2">
                 <div className="flex items-center justify-between gap-1">
                   <span className="flex items-center gap-1.5 font-medium text-white">
                     <span
@@ -285,6 +293,31 @@ function SidebarContent({
                     emitScenes.length,
                     latestEmit,
                     emitSource?.status,
+                    Boolean(health?.reachable),
+                  )}
+                </p>
+              </div>
+
+              <div className="border-t border-atlas-spaceBorder/70 pt-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="flex items-center gap-1.5 font-medium text-white">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        landsatReady ? "bg-atlas-spaceGlow" : "bg-slate-400"
+                      }`}
+                    />
+                    Landsat 8/9 L2
+                  </span>
+                  <span className="tabular-mono text-[11px] text-sky-200/80">
+                    30 m
+                  </span>
+                </div>
+                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
+                  {formatSensorSummary(
+                    landsatScenes.length,
+                    latestLandsat,
+                    landsatSource?.status,
                     Boolean(health?.reachable),
                   )}
                 </p>

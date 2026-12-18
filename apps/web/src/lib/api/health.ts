@@ -1,5 +1,5 @@
 export interface SourceStatus {
-  id: "sentinel-2-l2a" | "nasa-emit-l2a";
+  id: "sentinel-2-l2a" | "nasa-emit-l2a" | "landsat-c2-l2";
   label: string;
   collection: string;
   status: "phase_01_pending" | "not_configured" | "available" | "unavailable";
