@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.env.*
+datasets
+datasets/*
+apps/web/node_modules
+apps/web/.next
+apps/web/playwright-report
+apps/web/test-results
+services/api/.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+docs/evidence
+*.log

@@ -1,0 +1,773 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { StatusBanner } from "@/components/feedback/StatusBanner";
+import { MapCompareView } from "@/components/maps/MapCompareView";
+import { MapLegend } from "@/components/maps/MapLegend";
+import { ApiError } from "@/lib/api/client";
+import {
+  getJobStatus,
+  importLocalDataset,
+  prepareScene,
+  searchScenes,
+  startFetchJob,
+  triggerRefresh,
+  uploadLocalDataset,
+} from "@/lib/api/scenes";
+import type {
+  JobStatus,
+  ProviderSearchStatus,
+  SceneRecord,
+  SearchSensorFilter,
+  SensorType,
+} from "@/lib/api/types";
+import {
+  formatSceneAge,
+  formatSceneShortId,
+  TILE_LAYERS,
+} from "@/lib/formatters";
+import { useAtlas } from "@/lib/state/atlas-context";
+
+type ExplorerTab = "live" | "local";
+
+export function DataExplorerView() {
+  const router = useRouter();
+  const {
+    selectedRegion,
+    mode,
+    setMode,
+    scenes,
+    refreshScenes,
+    upsertSceneInList,
+    selectedSceneId,
+    selectedScene,
+    selectScene,
+    activeLayer,
+    setActiveLayer,
+    selectedPixel,
+    setSelectedPixel,
+    tileMetadata,
+    tileMetadataError,
+    reloadRuntimeSceneData,
+  } = useAtlas();
+
+  const [tab, setTab] = useState<ExplorerTab>(mode);
+
+  // Live search state
+  const defaultBbox = selectedRegion?.bbox ?? [78.75, 20.85, 79.05, 21.15];
+  const [minLon, setMinLon] = useState<string>(defaultBbox[0].toString());
+  const [minLat, setMinLat] = useState<string>(defaultBbox[1].toString());
+  const [maxLon, setMaxLon] = useState<string>(defaultBbox[2].toString());
+  const [maxLat, setMaxLat] = useState<string>(defaultBbox[3].toString());
+  const [searchSensor, setSearchSensor] = useState<SearchSensorFilter>("all");
+  const [startDate, setStartDate] = useState<string>("2026-01-01");
+  const [endDate, setEndDate] = useState<string>("2026-01-31");
+  const [maxCloud, setMaxCloud] = useState<string>("40");
+
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [discoveredItems, setDiscoveredItems] = useState<SceneRecord[]>([]);
+  const [providerStatuses, setProviderStatuses] = useState<
+    ProviderSearchStatus[]
+  >([]);
+  const [activeJob, setActiveJob] = useState<JobStatus | null>(null);
+
+  // Local import state
+  const [localPath, setLocalPath] = useState<string>("");
+  const [localSensor, setLocalSensor] = useState<"" | SensorType>("");
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  // Scene preparation state
+  const [preparingSceneId, setPreparingSceneId] = useState<string | null>(null);
+  const [prepareError, setPrepareError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(mode);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!selectedRegion) return;
+    setMinLon(selectedRegion.bbox[0].toString());
+    setMinLat(selectedRegion.bbox[1].toString());
+    setMaxLon(selectedRegion.bbox[2].toString());
+    setMaxLat(selectedRegion.bbox[3].toString());
+  }, [selectedRegion]);
+
+  const parsedBbox: [number, number, number, number] | null = (() => {
+    const nums = [minLon, minLat, maxLon, maxLat].map((v) => Number(v));
+    if (nums.some((n) => !Number.isFinite(n))) return null;
+    return [nums[0], nums[1], nums[2], nums[3]];
+  })();
+
+  const handleTabChange = (nextTab: ExplorerTab) => {
+    setTab(nextTab);
+    setMode(nextTab);
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parsedBbox) {
+      setSearchError("Enter valid numeric WGS84 bounding coordinates.");
+      return;
+    }
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const cloudVal = maxCloud.trim() ? Number(maxCloud) : null;
+      const result = await searchScenes({
+        sensor: searchSensor,
+        aoi: { bbox: parsedBbox },
+        start_date: startDate,
+        end_date: endDate,
+        max_cloud_cover:
+          cloudVal !== null && Number.isFinite(cloudVal) ? cloudVal : null,
+        limit: 20,
+      });
+      setDiscoveredItems(result.items);
+      setProviderStatuses(result.provider_statuses);
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : "Live catalog search failed",
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleRefreshCatalog = async () => {
+    if (!parsedBbox) {
+      setSearchError("Enter valid WGS84 coordinates before checking updates.");
+      return;
+    }
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const cloudVal = maxCloud.trim() ? Number(maxCloud) : null;
+      const job = await triggerRefresh({
+        sensor: searchSensor,
+        aoi: { bbox: parsedBbox },
+        start_date: startDate,
+        end_date: endDate,
+        max_cloud_cover:
+          cloudVal !== null && Number.isFinite(cloudVal) ? cloudVal : null,
+        limit: 20,
+        run_async: false,
+      });
+      setActiveJob(job);
+      await refreshScenes();
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : "Catalog refresh failed",
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleFetchScene = async (item: SceneRecord) => {
+    if (!parsedBbox) return;
+    setSearchError(null);
+    try {
+      let job = await startFetchJob({
+        sensor: item.sensor,
+        source_item_id: item.source_item_id,
+        aoi: { bbox: parsedBbox },
+        collection_id: item.collection_id,
+      });
+      setActiveJob(job);
+
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (job.state === "ready" || job.state === "error" || job.state === "no-new-data") {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 800));
+        job = await getJobStatus(job.job_id);
+        setActiveJob(job);
+      }
+
+      if (job.state === "ready" && job.scene_id) {
+        await refreshScenes();
+        selectScene(job.scene_id);
+      }
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : "Failed to start fetch job",
+      );
+    }
+  };
+
+  const handleLocalImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!localPath.trim()) {
+      setImportError("Provide an allowlisted directory, manifest JSON, or .nc file path.");
+      return;
+    }
+    setImporting(true);
+    setImportError(null);
+    setImportMessage(null);
+    setImportWarnings([]);
+
+    try {
+      const res = await importLocalDataset({
+        input_path: localPath.trim(),
+        sensor: localSensor || null,
+        aoi: parsedBbox ? { bbox: parsedBbox } : null,
+      });
+      upsertSceneInList(res.scene);
+      selectScene(res.scene.scene_id);
+      setImportWarnings(res.validation_warnings);
+      setImportMessage(
+        `${res.created ? "Imported" : "Re-verified idempotent"} scene ${res.scene.scene_id}.`,
+      );
+    } catch (err) {
+      setImportError(
+        err instanceof ApiError
+          ? `${err.errorCode ?? "IMPORT_ERROR"}: ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : "Local import failed",
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleUploadImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploadFiles.length === 0) {
+      setImportError("Select local manifest/COG or EMIT NetCDF files to upload.");
+      return;
+    }
+    setImporting(true);
+    setImportError(null);
+    setImportMessage(null);
+    setImportWarnings([]);
+
+    try {
+      const res = await uploadLocalDataset(
+        uploadFiles,
+        localSensor || undefined,
+      );
+      upsertSceneInList(res.scene);
+      selectScene(res.scene.scene_id);
+      setImportWarnings(res.validation_warnings);
+      setImportMessage(`Uploaded and registered ${res.scene.scene_id}.`);
+      setUploadFiles([]);
+    } catch (err) {
+      setImportError(
+        err instanceof ApiError
+          ? `${err.errorCode ?? "UPLOAD_ERROR"}: ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : "Upload failed",
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handlePrepare = async (sceneId: string, openMicroscope = false) => {
+    setPreparingSceneId(sceneId);
+    setPrepareError(null);
+    try {
+      await prepareScene(sceneId, {});
+      selectScene(sceneId);
+      reloadRuntimeSceneData();
+      if (openMicroscope) {
+        router.push("/microscope");
+      }
+    } catch (err) {
+      setPrepareError(
+        err instanceof ApiError
+          ? `${err.errorCode ?? "PREPARE_ERROR"}: ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : "Scene preparation failed",
+      );
+    } finally {
+      setPreparingSceneId(null);
+    }
+  };
+
+  const sortedScenes = [...scenes].sort((a, b) =>
+    b.acquired_at.localeCompare(a.acquired_at),
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        {/* Left acquisition & scene selection panel */}
+        <section
+          aria-label="Satellite acquisition and local dataset controls"
+          className="space-y-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-5"
+        >
+          <div
+            role="tablist"
+            aria-label="Data acquisition mode"
+            className="grid grid-cols-2 rounded-lg border border-atlas-border bg-atlas-bg p-1 text-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "live"}
+              onClick={() => handleTabChange("live")}
+              className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                tab === "live"
+                  ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                  : "text-atlas-muted hover:text-atlas-text"
+              }`}
+            >
+              Live Satellite
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "local"}
+              onClick={() => handleTabChange("local")}
+              className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                tab === "local"
+                  ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                  : "text-atlas-muted hover:text-atlas-text"
+              }`}
+            >
+              Local Dataset
+            </button>
+          </div>
+
+          {tab === "live" ? (
+            <div className="space-y-3">
+              <form onSubmit={(e) => void handleSearch(e)} className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Min Lon</span>
+                    <input
+                      type="text"
+                      value={minLon}
+                      onChange={(e) => setMinLon(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Min Lat</span>
+                    <input
+                      type="text"
+                      value={minLat}
+                      onChange={(e) => setMinLat(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Max Lon</span>
+                    <input
+                      type="text"
+                      value={maxLon}
+                      onChange={(e) => setMaxLon(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Max Lat</span>
+                    <input
+                      type="text"
+                      value={maxLat}
+                      onChange={(e) => setMaxLat(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Sensor</span>
+                    <select
+                      value={searchSensor}
+                      onChange={(e) =>
+                        setSearchSensor(e.target.value as SearchSensorFilter)
+                      }
+                      className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    >
+                      <option value="all">Sentinel-2 + NASA EMIT</option>
+                      <option value="sentinel2">Sentinel-2 L2A</option>
+                      <option value="emit">NASA EMIT L2A</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Max Cloud % (hint)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={maxCloud}
+                      onChange={(e) => setMaxCloud(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">Start Date (UTC)</span>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-atlas-muted">End Date (UTC)</span>
+                    <input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={searching}
+                    className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
+                  >
+                    {searching ? "Searching…" : "Search Live Catalog"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={searching}
+                    onClick={() => void handleRefreshCatalog()}
+                    className="inline-flex items-center justify-center rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
+                  >
+                    Check Updates
+                  </button>
+                </div>
+              </form>
+
+              {searchError && (
+                <StatusBanner title="Catalog search error" detail={searchError} />
+              )}
+
+              {activeJob && (
+                <StatusBanner
+                  tone="accent"
+                  loading={activeJob.state === "queued" || activeJob.state === "running"}
+                  title={`Job ${activeJob.job_type} (${activeJob.state})`}
+                  detail={activeJob.message}
+                />
+              )}
+
+              {providerStatuses.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+                    Provider Responses
+                  </p>
+                  <ul className="space-y-1.5 text-xs">
+                    {providerStatuses.map((ps) => (
+                      <li
+                        key={`${ps.sensor}-${ps.collection_id}`}
+                        className="rounded-md border border-atlas-border bg-atlas-bg/60 p-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-atlas-text">
+                            {ps.sensor.toUpperCase()} ({ps.collection_id})
+                          </span>
+                          <span className="tabular-mono text-[11px] text-atlas-muted">
+                            {ps.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-atlas-muted">
+                          {ps.message}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {discoveredItems.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
+                    Discovered Scenes ({discoveredItems.length})
+                  </p>
+                  <ul className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
+                    {discoveredItems.map((item) => (
+                      <li
+                        key={item.scene_id}
+                        className="rounded-lg border border-atlas-border bg-atlas-bg/50 p-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="tabular-mono truncate font-medium text-atlas-text">
+                              {item.source_item_id}
+                            </p>
+                            <p className="text-[11px] text-atlas-muted">
+                              {item.sensor.toUpperCase()} ·{" "}
+                              {item.acquired_at.slice(0, 10)} UTC · Cloud:{" "}
+                              {item.cloud_cover_pct !== null
+                                ? `${item.cloud_cover_pct.toFixed(1)}%`
+                                : "—"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleFetchScene(item)}
+                            className="shrink-0 rounded-md border border-atlas-primary px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
+                          >
+                            Fetch AOI
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <form onSubmit={(e) => void handleLocalImport(e)} className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="font-medium text-atlas-text">
+                    Allowlisted Dataset Path or Manifest JSON
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="e.g. datasets/local/nagpur_scene/manifest.json"
+                    value={localPath}
+                    onChange={(e) => setLocalPath(e.target.value)}
+                    className="tabular-mono w-full rounded-md border border-atlas-border bg-atlas-bg px-2.5 py-1.5 text-atlas-text"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-atlas-muted">Sensor Override (optional)</span>
+                  <select
+                    value={localSensor}
+                    onChange={(e) =>
+                      setLocalSensor(e.target.value as "" | SensorType)
+                    }
+                    className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
+                  >
+                    <option value="">Auto-detect from metadata</option>
+                    <option value="sentinel2">Sentinel-2 L2A</option>
+                    <option value="emit">NASA EMIT L2A (.nc)</option>
+                  </select>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={importing}
+                  className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
+                >
+                  {importing ? "Validating & Registering…" : "Import Local Dataset"}
+                </button>
+              </form>
+
+              <form
+                onSubmit={(e) => void handleUploadImport(e)}
+                className="space-y-2 border-t border-atlas-border pt-3"
+              >
+                <label className="block space-y-1">
+                  <span className="font-medium text-atlas-text">
+                    Or Upload Dataset Files (NetCDF / COG + Manifest)
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    onChange={(e) =>
+                      setUploadFiles(Array.from(e.target.files ?? []))
+                    }
+                    className="block w-full text-xs text-atlas-muted file:mr-2 file:rounded-md file:border file:border-atlas-border file:bg-atlas-bg file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-atlas-text"
+                  />
+                </label>
+                {uploadFiles.length > 0 && (
+                  <button
+                    type="submit"
+                    disabled={importing}
+                    className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50"
+                  >
+                    Upload &amp; Validate ({uploadFiles.length} files)
+                  </button>
+                )}
+              </form>
+
+              {importError && (
+                <StatusBanner title="Local dataset validation failed" detail={importError} />
+              )}
+              {importMessage && (
+                <StatusBanner
+                  tone="accent"
+                  title={importMessage}
+                  detail={
+                    importWarnings.length > 0
+                      ? importWarnings.join(" | ")
+                      : "Provenance and checksums verified in local registry."
+                  }
+                />
+              )}
+            </div>
+          )}
+
+          {/* Shared Registered Scene Catalog */}
+          <div className="space-y-2 border-t border-atlas-border pt-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-sm font-semibold text-atlas-text">
+                Registered Scenes ({sortedScenes.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => void refreshScenes()}
+                className="text-[11px] font-medium text-atlas-primary hover:underline"
+              >
+                Reload list
+              </button>
+            </div>
+
+            {prepareError && (
+              <StatusBanner title="Preparation error" detail={prepareError} />
+            )}
+
+            {sortedScenes.length === 0 ? (
+              <p className="text-xs text-atlas-muted">
+                No scenes in registry yet. Search live catalogs or import a local
+                dataset above.
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
+                {sortedScenes.map((scene) => {
+                  const isSelected = scene.scene_id === selectedSceneId;
+                  return (
+                    <li
+                      key={scene.scene_id}
+                      className={`rounded-lg border p-2.5 transition-colors ${
+                        isSelected
+                          ? "border-atlas-primary bg-atlas-primary/5"
+                          : "border-atlas-border bg-atlas-bg/50"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="tabular-mono truncate font-medium text-atlas-text">
+                            {formatSceneShortId(scene.scene_id)}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-atlas-muted">
+                            {scene.acquired_at.slice(0, 10)} UTC (
+                            {formatSceneAge(scene.acquired_at)}) ·{" "}
+                            {scene.sensor.toUpperCase()} · {scene.acquisition_mode}{" "}
+                            · {scene.status}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => selectScene(scene.scene_id)}
+                          className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
+                            isSelected
+                              ? "border-atlas-primary bg-atlas-primary text-white"
+                              : "border-atlas-border bg-atlas-surface text-atlas-text hover:border-atlas-primary/50"
+                          }`}
+                        >
+                          {isSelected ? "Selected" : "Select"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={preparingSceneId === scene.scene_id}
+                          onClick={() => void handlePrepare(scene.scene_id, false)}
+                          className="rounded-md border border-atlas-border bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
+                        >
+                          {preparingSceneId === scene.scene_id
+                            ? "Normalizing…"
+                            : "Prepare Cube"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectScene(scene.scene_id);
+                            router.push("/microscope");
+                          }}
+                          className="rounded-md border border-atlas-primary/40 bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
+                        >
+                          Inspect in Microscope
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* Right dominant map comparison & layer preview */}
+        <section
+          aria-label="Scene footprint and raster layer explorer"
+          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-7"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
+            <div>
+              <h2 className="font-heading text-base font-semibold text-atlas-text">
+                Footprints &amp; Synchronized Comparison
+              </h2>
+              <p className="text-xs text-atlas-muted">
+                {selectedScene
+                  ? `${selectedScene.scene_id} · ${selectedScene.acquired_at.slice(0, 10)} UTC`
+                  : "Select any registered scene to preview georeferenced RGB, Stress, Quality, and NDVI layers."}
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Explorer raster layer"
+              className="inline-flex rounded-lg border border-atlas-border bg-atlas-bg p-0.5 text-xs"
+            >
+              {TILE_LAYERS.map((layer) => {
+                const active = activeLayer === layer.id;
+                return (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setActiveLayer(layer.id)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                      active
+                        ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                        : "text-atlas-muted hover:text-atlas-text"
+                    }`}
+                  >
+                    {layer.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {tileMetadataError && selectedSceneId && (
+            <StatusBanner
+              title="Cube normalization required for map tiles"
+              detail={tileMetadataError}
+            />
+          )}
+
+          <MapCompareView
+            sceneId={selectedSceneId}
+            tileMetadata={tileMetadata}
+            compareLayer={activeLayer}
+            footprintGeojson={selectedScene?.footprint_geojson ?? null}
+            aoiBbox={parsedBbox}
+            selectedPixel={selectedPixel}
+            onPixelClick={(lon, lat) => setSelectedPixel({ lon, lat })}
+          />
+
+          <MapLegend layer={activeLayer} metadata={tileMetadata} />
+        </section>
+      </div>
+    </div>
+  );
+}

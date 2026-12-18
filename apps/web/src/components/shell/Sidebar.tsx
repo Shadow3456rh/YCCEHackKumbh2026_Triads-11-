@@ -69,6 +69,21 @@ function formatSourceStatusLabel(status: string | undefined): string {
   }
 }
 
+function formatSensorSummary(
+  scenesCount: number,
+  latestAcquired: string | null,
+  status: string | undefined,
+  reachable: boolean,
+): string {
+  if (!reachable) {
+    return "API offline";
+  }
+  if (scenesCount > 0 && latestAcquired) {
+    return `${scenesCount} indexed · ${latestAcquired.slice(0, 10)}`;
+  }
+  return formatSourceStatusLabel(status);
+}
+
 function SidebarContent({
   collapsed,
   onNavigate,
@@ -79,7 +94,7 @@ function SidebarContent({
   mobileCloseButton?: boolean;
 }) {
   const pathname = usePathname();
-  const { toggleSidebar, health } = useAtlas();
+  const { toggleSidebar, health, scenes } = useAtlas();
 
   const sentinelSource = health?.data?.sources.find(
     (s) => s.id === "sentinel-2-l2a",
@@ -87,6 +102,11 @@ function SidebarContent({
   const emitSource = health?.data?.sources.find(
     (s) => s.id === "nasa-emit-l2a",
   );
+
+  const s2Scenes = scenes.filter((s) => s.sensor === "sentinel2");
+  const emitScenes = scenes.filter((s) => s.sensor === "emit");
+  const latestS2 = s2Scenes[0]?.acquired_at ?? null;
+  const latestEmit = emitScenes[0]?.acquired_at ?? null;
 
   return (
     <div className="flex h-full flex-col justify-between bg-atlas-surface">
@@ -217,10 +237,13 @@ function SidebarContent({
                     10–20 m
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-atlas-muted">
-                  {health?.reachable
-                    ? formatSourceStatusLabel(sentinelSource?.status)
-                    : "API offline"}
+                <p className="tabular-mono mt-0.5 text-[11px] text-atlas-muted">
+                  {formatSensorSummary(
+                    s2Scenes.length,
+                    latestS2,
+                    sentinelSource?.status,
+                    Boolean(health?.reachable),
+                  )}
                 </p>
               </div>
 
@@ -233,10 +256,13 @@ function SidebarContent({
                     60 m
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-atlas-muted">
-                  {health?.reachable
-                    ? formatSourceStatusLabel(emitSource?.status)
-                    : "API offline"}
+                <p className="tabular-mono mt-0.5 text-[11px] text-atlas-muted">
+                  {formatSensorSummary(
+                    emitScenes.length,
+                    latestEmit,
+                    emitSource?.status,
+                    Boolean(health?.reachable),
+                  )}
                 </p>
               </div>
             </div>
@@ -263,7 +289,6 @@ export function Sidebar() {
 
   return (
     <>
-      {/* Desktop persistent collapsible sidebar */}
       <aside
         aria-label="Workspace sidebar"
         className={`hidden shrink-0 border-r border-atlas-border bg-atlas-surface transition-[width] duration-150 lg:block ${
@@ -275,7 +300,6 @@ export function Sidebar() {
         </div>
       </aside>
 
-      {/* Mobile/tablet keyboard-accessible drawer */}
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"

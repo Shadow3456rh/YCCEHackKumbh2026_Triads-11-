@@ -1,18 +1,22 @@
 services:
   api:
     build:
-      context: ./services/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/api/Dockerfile
     ports:
       - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       API_HOST: "0.0.0.0"
       API_PORT: "8000"
       API_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
       DATA_DIR: "/data"
-      PIPELINE_VERSION: "0.1.0-foundation"
+      PIPELINE_VERSION: "0.7.0"
     volumes:
-      - ./datasets:/data:ro
+      - ./datasets:/data
+      - ./configs:/app/configs:ro
     healthcheck:
       test:
         [
@@ -24,17 +28,36 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
+    restart: unless-stopped
 
   web:
     build:
       context: ./apps/web
       dockerfile: Dockerfile
+      args:
+        API_INTERNAL_URL: "http://api:8000"
+        NEXT_PUBLIC_API_BASE_URL: "/api/backend"
     ports:
       - "3000:3000"
     environment:
       API_INTERNAL_URL: "http://api:8000"
       NEXT_PUBLIC_API_BASE_URL: "/api/backend"
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped

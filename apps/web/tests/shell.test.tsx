@@ -6,6 +6,11 @@ import { AppShell } from "@/components/shell/AppShell";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+  }),
 }));
 
 vi.mock("next/link", () => ({
@@ -23,44 +28,74 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("maplibre-gl", () => ({
+  default: {
+    Map: class {
+      on() {}
+      addControl() {}
+      remove() {}
+    },
+    NavigationControl: class {},
+  },
+}));
+
 describe("Scientific Atlas Shell", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          status: "ok",
-          service: "SpectraEarth API",
-          version: "0.1.0",
-          pipeline_version: "0.1.0-foundation",
-          timestamp: "2026-12-18T00:00:00Z",
-          uptime_seconds: 1.2,
-          data_dir_exists: true,
-          credentials_configured: {
-            earthdata: false,
-            planetary_computer_key: false,
-          },
-          sources: [
-            {
-              id: "sentinel-2-l2a",
-              label: "Sentinel-2 L2A",
-              collection: "sentinel-2-l2a",
-              status: "phase_01_pending",
-              detail: "Phase 01 pending",
-              last_checked_at: null,
-            },
-            {
-              id: "nasa-emit-l2a",
-              label: "NASA EMIT L2A",
-              collection: "C2408750690-LPCLOUD",
-              status: "not_configured",
-              detail: "Credentials not configured",
-              last_checked_at: null,
-            },
-          ],
-        }),
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/healthz")) {
+          return {
+            ok: true,
+            json: async () => ({
+              status: "ok",
+              service: "SpectraEarth API",
+              version: "0.1.0",
+              pipeline_version: "0.6.0",
+              timestamp: "2026-12-18T00:00:00Z",
+              uptime_seconds: 1.2,
+              data_dir_exists: true,
+              credentials_configured: {
+                earthdata: false,
+                planetary_computer_key: false,
+              },
+              sources: [
+                {
+                  id: "sentinel-2-l2a",
+                  label: "Sentinel-2 L2A",
+                  collection: "sentinel-2-l2a",
+                  status: "available",
+                  detail: "STAC public catalog reachable",
+                  last_checked_at: null,
+                },
+                {
+                  id: "nasa-emit-l2a",
+                  label: "NASA EMIT L2A",
+                  collection: "C2408750690-LPCLOUD",
+                  status: "not_configured",
+                  detail: "Credentials not configured",
+                  last_checked_at: null,
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes("/api/v1/scenes")) {
+          return {
+            ok: true,
+            json: async () => ({
+              items: [],
+              total: 0,
+            }),
+          };
+        }
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ detail: "Not found" }),
+        };
       }),
     );
   });
@@ -130,9 +165,9 @@ describe("Scientific Atlas Shell", () => {
     );
 
     expect(screen.getAllByText("Not analyzed")).toHaveLength(4);
-    expect(screen.getAllByText("No scene selected").length).toBeGreaterThanOrEqual(
-      1,
-    );
+    expect(
+      screen.getAllByText(/No scene selected/).length,
+    ).toBeGreaterThanOrEqual(1);
 
     const regionSelect = screen.getByLabelText("Region or area of interest");
     fireEvent.change(regionSelect, { target: { value: "nagpur-wardha-aoi" } });

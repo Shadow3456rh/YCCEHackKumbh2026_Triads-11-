@@ -17,11 +17,12 @@ export function Header() {
     setRegionId,
     mode,
     setMode,
+    selectedScene,
     selectedDate,
     setMobileNavOpen,
     health,
     checkingHealth,
-    refreshHealth,
+    refreshAll,
   } = useAtlas();
 
   const apiStatusLabel = checkingHealth
@@ -29,6 +30,12 @@ export function Header() {
     : health?.reachable
       ? "API ready"
       : "API unavailable";
+
+  const sensorLabel = selectedScene
+    ? selectedScene.sensor === "sentinel2"
+      ? "S2 L2A"
+      : "EMIT L2A"
+    : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-atlas-border bg-atlas-surface">
@@ -100,8 +107,13 @@ export function Header() {
 
           <div
             className="hidden items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-bg px-2.5 py-1 text-xs md:inline-flex"
-            aria-label="Selected observation date"
+            aria-label="Selected observation context"
           >
+            {sensorLabel && (
+              <span className="tabular-mono rounded bg-atlas-surface px-1.5 py-0.5 text-[11px] font-medium text-atlas-primary">
+                {sensorLabel}
+              </span>
+            )}
             <span className="text-atlas-muted">Obs:</span>
             <span className="tabular-mono text-atlas-text">
               {selectedDate ?? "No scene selected"}
@@ -110,9 +122,9 @@ export function Header() {
 
           <button
             type="button"
-            onClick={() => void refreshHealth()}
+            onClick={() => void refreshAll()}
             disabled={checkingHealth}
-            aria-label="Refresh backend status"
+            aria-label="Refresh backend status and scene catalog"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-surface px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 hover:text-atlas-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary disabled:opacity-60"
           >
             <RefreshCw

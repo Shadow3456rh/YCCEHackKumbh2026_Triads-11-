@@ -1,0 +1,70 @@
+import { API_BASE, apiFetch } from "./client";
+import type {
+  AnalysisSummaryRequest,
+  AnalysisSummaryResponse,
+  PixelResponse,
+  SceneTileMetadataResponse,
+  TileLayerType,
+} from "./types";
+
+export interface QueryPixelParams {
+  scene_id: string;
+  lon: number;
+  lat: number;
+  include_history?: boolean;
+}
+
+export function queryPixel(
+  params: QueryPixelParams,
+  signal?: AbortSignal,
+): Promise<PixelResponse> {
+  const qs = new URLSearchParams({
+    scene_id: params.scene_id,
+    lon: params.lon.toString(),
+    lat: params.lat.toString(),
+    include_history: String(params.include_history ?? true),
+  });
+  return apiFetch<PixelResponse>(`/api/v1/pixel?${qs.toString()}`, {
+    signal,
+  });
+}
+
+export function getTileMetadata(
+  sceneId: string,
+  signal?: AbortSignal,
+): Promise<SceneTileMetadataResponse> {
+  return apiFetch<SceneTileMetadataResponse>(
+    `/api/v1/tiles/${encodeURIComponent(sceneId)}/metadata`,
+    { signal },
+  );
+}
+
+export function buildTileUrlTemplate(
+  sceneId: string,
+  layer: TileLayerType,
+): string {
+  return `${API_BASE}/api/v1/tiles/${encodeURIComponent(sceneId)}/${layer}/{z}/{x}/{y}.png`;
+}
+
+export function resolveBackendTileUrl(tileUrlTemplate: string): string {
+  if (
+    tileUrlTemplate.startsWith("http://") ||
+    tileUrlTemplate.startsWith("https://") ||
+    tileUrlTemplate.startsWith(API_BASE)
+  ) {
+    return tileUrlTemplate;
+  }
+  return `${API_BASE}${tileUrlTemplate.startsWith("/") ? "" : "/"}${tileUrlTemplate}`;
+}
+
+export function postAnalysisSummary(
+  payload: AnalysisSummaryRequest,
+  signal?: AbortSignal,
+): Promise<AnalysisSummaryResponse> {
+  return apiFetch<AnalysisSummaryResponse>("/api/v1/analysis/summary", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
