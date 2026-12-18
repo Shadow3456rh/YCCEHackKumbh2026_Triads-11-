@@ -22,9 +22,11 @@ dependencies = [
     "pyproj>=3.7.0,<4.0.0",
     "numpy>=1.26.4,<2.3.0",
     "xarray>=2024.10.0,<2026.0.0",
+    "rioxarray>=0.18.0,<0.20.0",
     "h5netcdf>=1.4.0,<2.0.0",
     "h5py>=3.11.0,<4.0.0",
     "netCDF4>=1.7.0,<2.0.0",
+    "psutil>=6.0.0,<7.0.0",
 ]
 
 [project.optional-dependencies]

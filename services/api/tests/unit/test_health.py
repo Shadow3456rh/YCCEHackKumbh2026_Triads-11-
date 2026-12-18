@@ -26,7 +26,7 @@ def test_healthz_returns_honest_phase01_status(tmp_path: Path) -> None:
 
     assert payload["status"] == "ok"
     assert payload["service"] == "SpectraEarth API"
-    assert payload["pipeline_version"] == "0.1.2-local-import"
+    assert payload["pipeline_version"] == "0.1.3-normalization"
     assert payload["data_dir_exists"] is True
     assert payload["uptime_seconds"] >= 0.0
     assert payload["credentials_configured"] == {

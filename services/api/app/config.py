@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     app_name: str = "SpectraEarth API"
     app_version: str = "0.1.0"
-    pipeline_version: str = "0.1.2-local-import"
+    pipeline_version: str = "0.1.3-normalization"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     api_cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     data_dir: Path = _DEFAULT_DATA_DIR
     local_import_roots: Annotated[list[Path], NoDecode] = Field(default_factory=list)
     max_upload_bytes: int = 100 * 1024 * 1024
+    max_memory_budget_mb: int = 2048
+    sentinel2_analysis_resolution_m: float = 20.0
     refresh_interval_seconds: int = 3600
     max_aoi_bbox_span_deg: float = 5.0
     max_search_window_days: int = 730
