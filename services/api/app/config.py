@@ -23,13 +23,16 @@ class Settings(BaseSettings):
 
     app_name: str = "SpectraEarth API"
     app_version: str = "0.1.0"
-    pipeline_version: str = "0.1.0-foundation"
+    pipeline_version: str = "0.1.1-ingestion"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     api_cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
     data_dir: Path = _DEFAULT_DATA_DIR
+    refresh_interval_seconds: int = 3600
+    max_aoi_bbox_span_deg: float = 5.0
+    max_search_window_days: int = 730
 
     earthdata_username: str | None = None
     earthdata_password: str | None = None

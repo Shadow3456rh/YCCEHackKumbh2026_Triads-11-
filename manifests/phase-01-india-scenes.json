@@ -1,0 +1,66 @@
+{
+  "phase": "01-live-ingestion",
+  "note": "Lightweight catalog provenance for genuine Indian agricultural regions discovered via Planetary Computer STAC and NASA Earthdata CMR. No raw data or signed query tokens.",
+  "verified_pairs": [
+    {
+      "region": "Ludhiana / Doaba Agricultural Belt, Punjab",
+      "aoi_bbox": [75.4, 30.65, 75.8, 31.1],
+      "emit": {
+        "collection_id": "C2408750690-LPCLOUD",
+        "product": "EMITL2ARFL",
+        "source_item_id": "EMIT_L2A_RFL_001_20230127T085128_2302706_014",
+        "acquired_at": "2023-01-27T08:51:28+00:00",
+        "cloud_cover_pct": 1.0,
+        "bbox": [74.58199310302734, 30.638402938842773, 75.80863189697266, 31.85334587097168]
+      },
+      "overlapping_sentinel2_recent": [
+        {
+          "collection_id": "sentinel-2-l2a",
+          "source_item_id": "S2C_MSIL2A_20251227T054241_R005_T43REQ_20251227T092116",
+          "acquired_date": "2025-12-27",
+          "cloud_cover_pct": 8.23556
+        }
+      ]
+    },
+    {
+      "region": "Indore / Malwa Cropland, Madhya Pradesh",
+      "aoi_bbox": [75.5, 22.3, 76.1, 22.7],
+      "emit": {
+        "collection_id": "C2408750690-LPCLOUD",
+        "product": "EMITL2ARFL",
+        "source_item_id": "EMIT_L2A_RFL_001_20230218T085901_2304906_045",
+        "acquired_at": "2023-02-18T08:59:01+00:00",
+        "cloud_cover_pct": 2.0,
+        "bbox": [74.86182403564453, 21.365550994873047, 76.19873809814453, 22.736412048339844]
+      },
+      "overlapping_sentinel2_recent": [
+        {
+          "collection_id": "sentinel-2-l2a",
+          "source_item_id": "S2B_MSIL2A_20251229T053139_R105_T43QFF_20251229T075410",
+          "acquired_date": "2025-12-29",
+          "cloud_cover_pct": 0.0
+        }
+      ]
+    },
+    {
+      "region": "Vidarbha (Wardha–Chandrapur), Maharashtra",
+      "aoi_bbox": [78.4, 20.5, 79.2, 20.64],
+      "emit": {
+        "collection_id": "C2408750690-LPCLOUD",
+        "product": "EMITL2ARFL",
+        "source_item_id": "EMIT_L2A_RFL_001_20231225T061241_2335904_004",
+        "acquired_at": "2023-12-25T06:12:41+00:00",
+        "cloud_cover_pct": 46.0,
+        "bbox": [78.1323013305664, 19.545103073120117, 79.2283706665039, 20.645498275756836]
+      },
+      "overlapping_sentinel2_recent": [
+        {
+          "collection_id": "sentinel-2-l2a",
+          "source_item_id": "S2C_MSIL2A_20251231T052231_R062_T44QKH_20251231T085810",
+          "acquired_date": "2025-12-31",
+          "cloud_cover_pct": 0.0004
+        }
+      ]
+    }
+  ]
+}

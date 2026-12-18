@@ -12,7 +12,7 @@ from app.main import create_app
 
 
 @pytest.mark.unit
-def test_healthz_returns_honest_foundation_status(tmp_path: Path) -> None:
+def test_healthz_returns_honest_phase01_status(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,
         data_dir=tmp_path,
@@ -26,7 +26,7 @@ def test_healthz_returns_honest_foundation_status(tmp_path: Path) -> None:
 
     assert payload["status"] == "ok"
     assert payload["service"] == "SpectraEarth API"
-    assert payload["pipeline_version"] == "0.1.0-foundation"
+    assert payload["pipeline_version"] == "0.1.1-ingestion"
     assert payload["data_dir_exists"] is True
     assert payload["uptime_seconds"] >= 0.0
     assert payload["credentials_configured"] == {
@@ -35,11 +35,26 @@ def test_healthz_returns_honest_foundation_status(tmp_path: Path) -> None:
     }
     assert "do-not-leak-me" not in response.text
 
-    source_ids = [s["id"] for s in payload["sources"]]
-    assert source_ids == ["sentinel-2-l2a", "nasa-emit-l2a"]
-    for source in payload["sources"]:
-        assert source["status"] in {"phase_01_pending", "not_configured"}
-        assert source["last_checked_at"] is None
+    sources = {s["id"]: s for s in payload["sources"]}
+    assert list(sources.keys()) == ["sentinel-2-l2a", "nasa-emit-l2a"]
+    assert sources["sentinel-2-l2a"]["status"] == "available"
+    assert sources["nasa-emit-l2a"]["status"] == "available"
+
+
+@pytest.mark.unit
+def test_healthz_marks_emit_not_configured_without_earthdata_creds(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        earthdata_username="",
+        earthdata_password="",
+        earthdata_token="",
+    )
+    client = TestClient(create_app(settings))
+    payload = client.get("/healthz").json()
+    sources = {s["id"]: s for s in payload["sources"]}
+    assert sources["sentinel-2-l2a"]["status"] == "available"
+    assert sources["nasa-emit-l2a"]["status"] == "not_configured"
 
 
 @pytest.mark.unit
@@ -64,4 +79,4 @@ def test_api_v1_status_endpoint(tmp_path: Path) -> None:
     response = client.get("/api/v1/status")
     assert response.status_code == 200
     assert response.json()["api_version"] == "v1"
-    assert response.json()["phase"] == "00-foundation"
+    assert response.json()["phase"] == "01-live-ingestion"
