@@ -37,6 +37,9 @@ __pycache__/
 dist/
 build/
 
+
+prompts/*
+
 # Node / Next.js
 node_modules/
 apps/web/.next/
