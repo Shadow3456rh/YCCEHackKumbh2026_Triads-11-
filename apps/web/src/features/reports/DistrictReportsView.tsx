@@ -286,6 +286,7 @@ export function DistrictReportsView() {
         <StatusBanner
           tone="accent"
           loading
+          estimatedSeconds={4}
           title="Computing report"
           detail="Aggregating area and priority zones."
         />

@@ -53,6 +53,30 @@ _QUALITY_RGBA: dict[int, tuple[int, int, int, int]] = {
 }
 
 
+def _build_lut(mapping: dict[int, tuple[int, int, int, int]]) -> np.ndarray:
+    lut = np.zeros((256, 4), dtype=np.uint8)
+    for code, rgba in mapping.items():
+        if 0 <= code < 256:
+            lut[code] = rgba
+    return lut
+
+
+def _build_ndvi_lut() -> np.ndarray:
+    lut = np.zeros((256, 4), dtype=np.uint8)
+    idx = np.arange(1, 256, dtype=np.float32)
+    t = (idx - 1.0) / 254.0
+    lut[1:, 0] = np.round(226.0 - t * 196.0).astype(np.uint8)
+    lut[1:, 1] = np.round(232.0 - t * 168.0).astype(np.uint8)
+    lut[1:, 2] = np.round(240.0 - t * 65.0).astype(np.uint8)
+    lut[1:, 3] = 210
+    return lut
+
+
+_STRESS_LUT = _build_lut(_SEVERITY_RGBA)
+_QUALITY_LUT = _build_lut(_QUALITY_RGBA)
+_NDVI_LUT = _build_ndvi_lut()
+
+
 def _safe_id(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", value)
 
@@ -81,7 +105,7 @@ class TileService:
         registry: RegistryStore,
         cube_store: CubeStore,
         *,
-        max_tile_cache: int = 256,
+        max_tile_cache: int = 1024,
     ) -> None:
         self._settings = settings
         self._registry = registry
@@ -91,6 +115,10 @@ class TileService:
         self._max_cache = max(16, max_tile_cache)
         self._lock = threading.RLock()
         self._png_cache: OrderedDict[tuple[str, ...], bytes] = OrderedDict()
+        self._derived_cache: OrderedDict[str, tuple[np.ndarray, Affine, CRS]] = OrderedDict()
+        self._rgb_cache: OrderedDict[
+            str, tuple[np.ndarray, np.ndarray, Affine, CRS]
+        ] = OrderedDict()
 
     def _load_meta(self, scene_id: str) -> NormalizedCubeMetadata:
         record = self._registry.get_scene(scene_id)
@@ -345,7 +373,16 @@ class TileService:
 
         return png_bytes
 
-    def _render_rgb_tile(self, meta: NormalizedCubeMetadata, dst_transform: Affine) -> bytes:
+    def _get_rgb_source(
+        self, meta: NormalizedCubeMetadata
+    ) -> tuple[np.ndarray, np.ndarray, Affine, CRS]:
+        cache_key = f"{meta.scene_id}:{meta.pipeline_version}"
+        with self._lock:
+            cached = self._rgb_cache.get(cache_key)
+            if cached is not None:
+                self._rgb_cache.move_to_end(cache_key)
+                return cached
+
         handle = self._cube_store.open_handle(meta)
         rfl_win, q_win = handle.read_window(0, 0, meta.height, meta.width)
         valid_src = (
@@ -372,11 +409,46 @@ class TileService:
                 rfl_win, meta.wavelengths_nm, good_mask, tuple(win_cfg["blue"]["range_nm"])
             )
 
-        src_crs = CRS.from_user_input(meta.crs)
-        src_tr = Affine(*meta.transform)
-        rgb_u8 = np.zeros((_TILE_SIZE, _TILE_SIZE, 3), dtype=np.uint8)
+        rgb_src = np.empty((3, meta.height, meta.width), dtype=np.uint8)
+        for ch_idx, band_arr in enumerate((red, green, blue)):
+            scaled = np.clip((np.nan_to_num(band_arr, nan=0.0) - 0.02) / 0.28, 0.0, 1.0)
+            rgb_src[ch_idx] = np.round(scaled * 255.0).astype(np.uint8)
 
         alpha_src = np.where(valid_src & np.isfinite(red), 255, 0).astype(np.uint8)
+        src_crs = CRS.from_user_input(meta.crs)
+        src_tr = Affine(*meta.transform)
+        entry = (rgb_src, alpha_src, src_tr, src_crs)
+
+        with self._lock:
+            self._rgb_cache[cache_key] = entry
+            while len(self._rgb_cache) > 4:
+                self._rgb_cache.popitem(last=False)
+        return entry
+
+    def _get_derived_source(
+        self, meta: NormalizedCubeMetadata
+    ) -> tuple[np.ndarray, Affine, CRS]:
+        cache_key = f"{meta.scene_id}:{meta.pipeline_version}:{self._engine.config_version}"
+        with self._lock:
+            cached = self._derived_cache.get(cache_key)
+            if cached is not None:
+                self._derived_cache.move_to_end(cache_key)
+                return cached
+
+        derived_tif = self._ensure_derived_raster(meta)
+        with rasterio.open(derived_tif) as src:
+            arr_3hw = src.read()
+            entry = (arr_3hw, src.transform, src.crs)
+
+        with self._lock:
+            self._derived_cache[cache_key] = entry
+            while len(self._derived_cache) > 8:
+                self._derived_cache.popitem(last=False)
+        return entry
+
+    def _render_rgb_tile(self, meta: NormalizedCubeMetadata, dst_transform: Affine) -> bytes:
+        rgb_src, alpha_src, src_tr, src_crs = self._get_rgb_source(meta)
+
         alpha_dst = np.zeros((_TILE_SIZE, _TILE_SIZE), dtype=np.uint8)
         rasterio.warp.reproject(
             source=alpha_src,
@@ -392,24 +464,19 @@ class TileService:
         if not (alpha_dst > 0).any():
             return _TRANSPARENT_PNG_BYTES
 
-        for ch_idx, band_arr in enumerate((red, green, blue)):
-            dst_f = np.full((_TILE_SIZE, _TILE_SIZE), np.nan, dtype=np.float32)
-            rasterio.warp.reproject(
-                source=band_arr.astype(np.float32, copy=False),
-                destination=dst_f,
-                src_transform=src_tr,
-                src_crs=src_crs,
-                src_nodata=np.nan,
-                dst_transform=dst_transform,
-                dst_crs=_WEBMERCATOR_CRS,
-                dst_nodata=np.nan,
-                resampling=Resampling.bilinear,
-            )
-            scaled = np.clip((np.nan_to_num(dst_f, nan=0.0) - 0.02) / 0.28, 0.0, 1.0)
-            rgb_u8[:, :, ch_idx] = np.round(scaled * 255.0).astype(np.uint8)
+        rgb_dst = np.zeros((3, _TILE_SIZE, _TILE_SIZE), dtype=np.uint8)
+        rasterio.warp.reproject(
+            source=rgb_src,
+            destination=rgb_dst,
+            src_transform=src_tr,
+            src_crs=src_crs,
+            dst_transform=dst_transform,
+            dst_crs=_WEBMERCATOR_CRS,
+            resampling=Resampling.bilinear,
+        )
 
-        rgba = np.zeros((_TILE_SIZE, _TILE_SIZE, 4), dtype=np.uint8)
-        rgba[:, :, :3] = rgb_u8
+        rgba = np.empty((_TILE_SIZE, _TILE_SIZE, 4), dtype=np.uint8)
+        rgba[:, :, :3] = np.transpose(rgb_dst, (1, 2, 0))
         rgba[:, :, 3] = alpha_dst
         return _rgba_to_png(rgba)
 
@@ -419,50 +486,26 @@ class TileService:
         layer: TileLayerType,
         dst_transform: Affine,
     ) -> bytes:
-        derived_tif = self._ensure_derived_raster(meta)
-        band_num = {"stress": 1, "quality": 2, "ndvi": 3}[layer]
+        arr_3hw, src_tr, src_crs = self._get_derived_source(meta)
+        band_idx = {"stress": 0, "quality": 1, "ndvi": 2}[layer]
         sentinel_nodata = 255 if layer == "stress" else 0
 
         dst_arr = np.full((_TILE_SIZE, _TILE_SIZE), sentinel_nodata, dtype=np.uint8)
-        with rasterio.open(derived_tif) as src:
-            src_data = src.read(band_num)
-            rasterio.warp.reproject(
-                source=src_data,
-                destination=dst_arr,
-                src_transform=src.transform,
-                src_crs=src.crs,
-                src_nodata=sentinel_nodata,
-                dst_transform=dst_transform,
-                dst_crs=_WEBMERCATOR_CRS,
-                dst_nodata=sentinel_nodata,
-                resampling=Resampling.nearest,
-            )
+        rasterio.warp.reproject(
+            source=arr_3hw[band_idx],
+            destination=dst_arr,
+            src_transform=src_tr,
+            src_crs=src_crs,
+            src_nodata=sentinel_nodata,
+            dst_transform=dst_transform,
+            dst_crs=_WEBMERCATOR_CRS,
+            dst_nodata=sentinel_nodata,
+            resampling=Resampling.nearest,
+        )
 
         if np.all(dst_arr == sentinel_nodata):
             return _TRANSPARENT_PNG_BYTES
 
-        rgba = np.zeros((_TILE_SIZE, _TILE_SIZE, 4), dtype=np.uint8)
-        if layer == "stress":
-            for code, color in _SEVERITY_RGBA.items():
-                mask = dst_arr == code
-                if mask.any():
-                    rgba[mask] = color
-        elif layer == "quality":
-            for code, color in _QUALITY_RGBA.items():
-                mask = dst_arr == code
-                if mask.any():
-                    rgba[mask] = color
-        else:
-            # Sequential neutral-to-blue NDVI ramp (never severity green/red)
-            valid = dst_arr > 0
-            if valid.any():
-                t = (dst_arr[valid].astype(np.float32) - 1.0) / 254.0
-                r = np.round(226.0 - t * 196.0).astype(np.uint8)
-                g = np.round(232.0 - t * 168.0).astype(np.uint8)
-                b = np.round(240.0 - t * 65.0).astype(np.uint8)
-                rgba[valid, 0] = r
-                rgba[valid, 1] = g
-                rgba[valid, 2] = b
-                rgba[valid, 3] = 210
-
+        lut = _STRESS_LUT if layer == "stress" else _QUALITY_LUT if layer == "quality" else _NDVI_LUT
+        rgba = lut[dst_arr]
         return _rgba_to_png(rgba)

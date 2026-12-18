@@ -1,9 +1,36 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Crosshair,
+  Layers,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  Search,
+  X,
+} from "lucide-react";
 import type maplibregl from "maplibre-gl";
 import { API_BASE } from "@/lib/api/client";
 import type { SceneTileMetadataResponse, TileLayerType } from "@/lib/api/types";
+import {
+  bboxAroundPoint,
+  describeOfflineLocation,
+  formatCoordinates,
+  reverseGeocodeLocation,
+  searchPlaces,
+  type PlaceMatch,
+  type SelectedLocationInfo,
+} from "@/lib/geo/location";
+import { useEstimatedProgress } from "@/lib/performance/use-estimated-progress";
 import type { PixelCoordinate } from "@/lib/state/atlas-context";
 
 export interface ViewportState {
@@ -12,6 +39,8 @@ export interface ViewportState {
   bearing: number;
   pitch: number;
 }
+
+export type BasemapStyleId = "satellite" | "topo" | "streets" | "offline";
 
 interface AtlasMapProps {
   sceneId: string | null;
@@ -24,16 +53,42 @@ interface AtlasMapProps {
   drawAoiMode?: boolean;
   onToggleDrawAoi?: () => void;
   onAoiDrawn?: (bbox: [number, number, number, number]) => void;
+  onLocationSelect?: (location: SelectedLocationInfo) => void;
   viewport?: ViewportState | null;
   onViewportChange?: (vp: ViewportState) => void;
   heightClass?: string;
   interactive?: boolean;
+  compact?: boolean;
+  loadingOverlay?: boolean;
   ariaLabel?: string;
+}
+
+interface UserLocationMarker {
+  lon: number;
+  lat: number;
+  accuracyMeters?: number;
+  label: string;
 }
 
 const REFERENCE_BASEMAP_URL =
   process.env.NEXT_PUBLIC_BASEMAP_TILE_URL ||
   "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+const ESRI_SATELLITE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+const ESRI_LABELS_URL =
+  "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
+
+const ESRI_TOPO_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+
+const BASEMAP_OPTIONS: ReadonlyArray<{ id: BasemapStyleId; label: string }> = [
+  { id: "satellite", label: "Satellite" },
+  { id: "topo", label: "Terrain" },
+  { id: "streets", label: "Streets" },
+  { id: "offline", label: "Offline" },
+];
 
 const OFFLINE_MAP_STYLE = {
   version: 8 as const,
@@ -84,6 +139,34 @@ function bboxToGeoJson(bbox: [number, number, number, number]) {
           [minLon, minLat],
         ],
       ],
+    },
+  };
+}
+
+function createCircleGeoJson(
+  lon: number,
+  lat: number,
+  radiusMeters: number,
+  steps = 48,
+) {
+  const clampedRadius = Math.min(Math.max(radiusMeters, 15), 25000);
+  const latRad = (lat * Math.PI) / 180;
+  const degLat = clampedRadius / 111320;
+  const degLon = clampedRadius / (111320 * Math.max(0.2, Math.cos(latRad)));
+  const ring: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    ring.push([
+      lon + degLon * Math.cos(theta),
+      lat + degLat * Math.sin(theta),
+    ]);
+  }
+  return {
+    type: "Feature" as const,
+    properties: {},
+    geometry: {
+      type: "Polygon" as const,
+      coordinates: [ring],
     },
   };
 }
@@ -234,20 +317,46 @@ export function AtlasMap({
   drawAoiMode = false,
   onToggleDrawAoi,
   onAoiDrawn,
+  onLocationSelect,
   viewport,
   onViewportChange,
-  heightClass = "h-[380px] sm:h-[440px]",
+  heightClass = "h-[440px] sm:h-[520px]",
   interactive = true,
+  compact = false,
+  loadingOverlay = false,
   ariaLabel = "Geospatial satellite map",
 }: AtlasMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
-  const [showBasemap, setShowBasemap] = useState(true);
+  const [mapTilesLoading, setMapTilesLoading] = useState(false);
+  const tileLoadTimerRef = useRef<number | null>(null);
+  const [basemap, setBasemap] = useState<BasemapStyleId>("satellite");
+  const [overlayOpacity, setOverlayOpacity] = useState<number>(0.88);
+  const [is3D, setIs3D] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
   const [drawAnchor, setDrawAnchor] = useState<[number, number] | null>(null);
   const [drawHover, setDrawHover] = useState<[number, number] | null>(null);
   const [cursorCoords, setCursorCoords] = useState<[number, number] | null>(null);
+  const [centerCoords, setCenterCoords] = useState<[number, number]>([78.96, 21.15]);
+  const [zoomLevel, setZoomLevel] = useState<number>(4.5);
+  const [resolvedLocation, setResolvedLocation] = useState<string>(
+    "Central India",
+  );
+
+  // Real-time search & GPS geolocation states
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<PlaceMatch[]>([]);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<UserLocationMarker | null>(
+    null,
+  );
+
   const isExternalSyncRef = useRef(false);
   const lastFittedSceneRef = useRef<string | null>(null);
   const lastFittedAoiRef = useRef<string | null>(null);
@@ -267,6 +376,9 @@ export function AtlasMap({
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
 
+  const onLocationSelectRef = useRef(onLocationSelect);
+  onLocationSelectRef.current = onLocationSelect;
+
   useEffect(() => {
     if (!drawAoiMode) {
       setDrawAnchor(null);
@@ -274,6 +386,29 @@ export function AtlasMap({
     }
   }, [drawAoiMode]);
 
+  // Escape exits fullscreen mode
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
+  // Resize MapLibre smoothly when fullscreen toggles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || typeof map.resize !== "function") return;
+    const id = window.requestAnimationFrame(() => {
+      map.resize();
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [isFullscreen, mapReady]);
+
+  // Initialize MapLibre once per mount
   useEffect(() => {
     const container = containerRef.current;
     if (!container || webglFailed) return;
@@ -295,24 +430,57 @@ export function AtlasMap({
             ? [(aoiBbox[0] + aoiBbox[2]) / 2, (aoiBbox[1] + aoiBbox[3]) / 2]
             : [78.96, 21.15];
 
+        const initialZoom = tileMetadata ? 11 : aoiBbox ? 10 : 4.5;
+        setCenterCoords(defaultCenter);
+        setZoomLevel(initialZoom);
+
         instance = new maplibre.Map({
           container,
           style: OFFLINE_MAP_STYLE,
           center: defaultCenter,
-          zoom: tileMetadata ? 10 : aoiBbox ? 9 : 4.3,
+          zoom: initialZoom,
           interactive,
           attributionControl: false,
           preserveDrawingBuffer: true,
         });
 
-        instance.addControl(
-          new maplibre.NavigationControl({ showCompass: false }),
-          "top-right",
-        );
+        if (interactive && !compact) {
+          instance.addControl(
+            new maplibre.NavigationControl({
+              showCompass: true,
+              showZoom: true,
+              visualizePitch: true,
+            }),
+            "top-right",
+          );
+          if (maplibre.ScaleControl) {
+            instance.addControl(
+              new maplibre.ScaleControl({ maxWidth: 110, unit: "metric" }),
+              "bottom-right",
+            );
+          }
+        }
 
         instance.on("load", () => {
           if (cancelled || !instance) return;
           setMapReady(true);
+        });
+
+        instance.on("dataloading", () => {
+          if (cancelled) return;
+          if (tileLoadTimerRef.current !== null) return;
+          tileLoadTimerRef.current = window.setTimeout(() => {
+            tileLoadTimerRef.current = null;
+            if (!cancelled) setMapTilesLoading(true);
+          }, 150);
+        });
+
+        instance.on("idle", () => {
+          if (tileLoadTimerRef.current !== null) {
+            window.clearTimeout(tileLoadTimerRef.current);
+            tileLoadTimerRef.current = null;
+          }
+          if (!cancelled) setMapTilesLoading(false);
         });
 
         instance.on("error", (ev) => {
@@ -353,15 +521,27 @@ export function AtlasMap({
         });
 
         instance.on("move", () => {
-          if (isExternalSyncRef.current || !instance) return;
+          if (!instance || typeof instance.getCenter !== "function") return;
+          const c = instance.getCenter();
+          const z =
+            typeof instance.getZoom === "function" ? instance.getZoom() : 10;
+          setCenterCoords([c.lng, c.lat]);
+          setZoomLevel(z);
+
+          if (isExternalSyncRef.current) return;
           const cb = onViewportChangeRef.current;
           if (!cb) return;
-          const c = instance.getCenter();
           cb({
             center: [c.lng, c.lat],
-            zoom: instance.getZoom(),
-            bearing: instance.getBearing(),
-            pitch: instance.getPitch(),
+            zoom: z,
+            bearing:
+              typeof instance.getBearing === "function"
+                ? instance.getBearing()
+                : 0,
+            pitch:
+              typeof instance.getPitch === "function"
+                ? instance.getPitch()
+                : 0,
           });
         });
 
@@ -376,6 +556,11 @@ export function AtlasMap({
     return () => {
       cancelled = true;
       setMapReady(false);
+      setMapTilesLoading(false);
+      if (tileLoadTimerRef.current !== null) {
+        window.clearTimeout(tileLoadTimerRef.current);
+        tileLoadTimerRef.current = null;
+      }
       if (instance) {
         instance.remove();
       }
@@ -383,57 +568,144 @@ export function AtlasMap({
     };
     // Initialize MapLibre once per mount; scene/layer/pixel updates mutate sources cleanly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webglFailed, interactive]);
+  }, [webglFailed, interactive, compact]);
 
-  // Toggle optional neutral reference basemap underneath satellite overlays
+  // Resolve human-readable place name for active coordinate / map center
+  const activeLocationTarget = useMemo<[number, number]>(() => {
+    if (selectedPixel) return [selectedPixel.lon, selectedPixel.lat];
+    if (userLocation) return [userLocation.lon, userLocation.lat];
+    return centerCoords;
+  }, [selectedPixel, userLocation, centerCoords]);
+
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+    const [lon, lat] = activeLocationTarget;
+    setResolvedLocation(describeOfflineLocation(lon, lat));
+    if (compact || basemap === "offline") return;
 
-    const baseSource = "atlas-reference-basemap-source";
-    const baseLayer = "atlas-reference-basemap-layer";
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void reverseGeocodeLocation(lon, lat, controller.signal, true).then(
+        (name) => {
+          if (!controller.signal.aborted && name) {
+            setResolvedLocation(name);
+          }
+        },
+      );
+    }, 350);
 
-    if (!showBasemap) {
-      if (map.getLayer(baseLayer)) map.removeLayer(baseLayer);
-      if (map.getSource(baseSource)) map.removeSource(baseSource);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [activeLocationTarget, basemap, compact]);
+
+  // Debounced place search
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchingPlaces(false);
       return;
     }
 
-    if (!map.getSource(baseSource)) {
-      map.addSource(baseSource, {
-        type: "raster",
-        tiles: [REFERENCE_BASEMAP_URL],
-        tileSize: 256,
-        maxzoom: 19,
-      });
+    const controller = new AbortController();
+    setSearchingPlaces(true);
+    const timer = window.setTimeout(() => {
+      void searchPlaces(q, controller.signal, basemap !== "offline").then(
+        (matches) => {
+          if (!controller.signal.aborted) {
+            setSearchResults(matches);
+            setSearchingPlaces(false);
+          }
+        },
+      );
+    }, 280);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, basemap]);
+
+  // Manage realistic basemap & reference place labels underneath scientific overlays
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || typeof map.getSource !== "function") return;
+
+    const baseSource = "atlas-reference-basemap-source";
+    const baseLayer = "atlas-reference-basemap-layer";
+    const labelsSource = "atlas-basemap-labels-source";
+    const labelsLayer = "atlas-basemap-labels-layer";
+
+    if (map.getLayer(labelsLayer)) map.removeLayer(labelsLayer);
+    if (map.getSource(labelsSource)) map.removeSource(labelsSource);
+    if (map.getLayer(baseLayer)) map.removeLayer(baseLayer);
+    if (map.getSource(baseSource)) map.removeSource(baseSource);
+
+    if (basemap === "offline") {
+      return;
     }
 
-    if (!map.getLayer(baseLayer)) {
-      const firstNonBgLayer = map.getLayer("spectraearth-raster-layer")
-        ? "spectraearth-raster-layer"
+    const tileUrl =
+      basemap === "satellite"
+        ? ESRI_SATELLITE_URL
+        : basemap === "topo"
+          ? ESRI_TOPO_URL
+          : REFERENCE_BASEMAP_URL;
+
+    const beforeLayer = map.getLayer("spectraearth-raster-layer")
+      ? "spectraearth-raster-layer"
+      : map.getLayer("atlas-aoi-fill-layer")
+        ? "atlas-aoi-fill-layer"
         : map.getLayer("atlas-aoi-layer")
           ? "atlas-aoi-layer"
           : undefined;
 
+    map.addSource(baseSource, {
+      type: "raster",
+      tiles: [tileUrl],
+      tileSize: 256,
+      maxzoom: 19,
+    });
+
+    map.addLayer(
+      {
+        id: baseLayer,
+        type: "raster",
+        source: baseSource,
+        paint: {
+          "raster-opacity": 1.0,
+          "raster-saturation": 0,
+        },
+      },
+      beforeLayer,
+    );
+
+    if (basemap === "satellite") {
+      map.addSource(labelsSource, {
+        type: "raster",
+        tiles: [ESRI_LABELS_URL],
+        tileSize: 256,
+        maxzoom: 19,
+      });
       map.addLayer(
         {
-          id: baseLayer,
+          id: labelsLayer,
           type: "raster",
-          source: baseSource,
+          source: labelsSource,
           paint: {
-            "raster-opacity": 0.65,
-            "raster-saturation": -0.75,
+            "raster-opacity": 0.92,
           },
         },
-        firstNonBgLayer,
+        beforeLayer,
       );
     }
-  }, [mapReady, showBasemap]);
+  }, [mapReady, basemap]);
 
   // Update raster tile source when sceneId, tileMetadata, or layer changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (!map || !mapReady || typeof map.getSource !== "function") return;
 
     const sourceId = "spectraearth-raster-source";
     const layerId = "spectraearth-raster-layer";
@@ -465,9 +737,11 @@ export function AtlasMap({
       bounds: tileMetadata.bbox_wgs84,
     });
 
-    const beforeLayer = map.getLayer("atlas-aoi-layer")
-      ? "atlas-aoi-layer"
-      : undefined;
+    const beforeLayer = map.getLayer("atlas-aoi-fill-layer")
+      ? "atlas-aoi-fill-layer"
+      : map.getLayer("atlas-aoi-layer")
+        ? "atlas-aoi-layer"
+        : undefined;
 
     map.addLayer(
       {
@@ -475,7 +749,7 @@ export function AtlasMap({
         type: "raster",
         source: sourceId,
         paint: {
-          "raster-opacity": 0.96,
+          "raster-opacity": overlayOpacity,
           "raster-resampling": layer === "rgb" ? "linear" : "nearest",
         },
       },
@@ -489,15 +763,37 @@ export function AtlasMap({
           [tileMetadata.bbox_wgs84[0], tileMetadata.bbox_wgs84[1]],
           [tileMetadata.bbox_wgs84[2], tileMetadata.bbox_wgs84[3]],
         ],
-        { padding: 28, duration: 0, maxZoom: 14 },
+        { padding: 36, duration: 350, maxZoom: 14 },
       );
     }
+    // Opacity updates are handled cleanly in the dedicated effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, sceneId, tileMetadata, layer, viewport]);
 
-  // Update GeoJSON overlays (AOI, footprint, interactive draw preview, selected pixel marker)
+  // Smoothly update scientific overlay opacity without rebuilding tile source
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (
+      !map ||
+      !mapReady ||
+      typeof map.getLayer !== "function" ||
+      typeof map.setPaintProperty !== "function"
+    ) {
+      return;
+    }
+    if (map.getLayer("spectraearth-raster-layer")) {
+      map.setPaintProperty(
+        "spectraearth-raster-layer",
+        "raster-opacity",
+        overlayOpacity,
+      );
+    }
+  }, [mapReady, overlayOpacity]);
+
+  // Update GeoJSON overlays (AOI, footprint, interactive draw preview, user location, selected pixel marker)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || typeof map.getSource !== "function") return;
 
     const aoiSource = "atlas-aoi-source";
     const aoiFillLayer = "atlas-aoi-fill-layer";
@@ -507,6 +803,11 @@ export function AtlasMap({
     const drawLayer = "atlas-aoi-draw-layer";
     const fpSource = "atlas-footprint-source";
     const fpLayer = "atlas-footprint-layer";
+    const accSource = "atlas-user-accuracy-source";
+    const accFillLayer = "atlas-user-accuracy-fill-layer";
+    const accLineLayer = "atlas-user-accuracy-line-layer";
+    const locSource = "atlas-user-location-source";
+    const locLayer = "atlas-user-location-layer";
     const ptSource = "atlas-pixel-source";
     const ptLayer = "atlas-pixel-layer";
 
@@ -530,7 +831,7 @@ export function AtlasMap({
         source: aoiSource,
         paint: {
           "line-color": "#2457D6",
-          "line-width": 1.6,
+          "line-width": 1.8,
           "line-dasharray": [4, 3],
         },
       });
@@ -548,7 +849,7 @@ export function AtlasMap({
             [aoiBbox[0], aoiBbox[1]],
             [aoiBbox[2], aoiBbox[3]],
           ],
-          { padding: 48, duration: 250, maxZoom: 11 },
+          { padding: 48, duration: 350, maxZoom: 12 },
         );
       }
     }
@@ -600,12 +901,74 @@ export function AtlasMap({
         source: fpSource,
         paint: {
           "line-color": "#2457D6",
-          "line-width": 1.8,
+          "line-width": 2,
         },
       });
     } else {
       const src = map.getSource(fpSource) as maplibregl.GeoJSONSource;
       src.setData(fpData);
+    }
+
+    const accData =
+      userLocation && userLocation.accuracyMeters
+        ? createCircleGeoJson(
+            userLocation.lon,
+            userLocation.lat,
+            userLocation.accuracyMeters,
+          )
+        : { type: "FeatureCollection" as const, features: [] };
+    if (!map.getSource(accSource)) {
+      map.addSource(accSource, { type: "geojson", data: accData });
+      map.addLayer({
+        id: accFillLayer,
+        type: "fill",
+        source: accSource,
+        paint: {
+          "fill-color": "#2457D6",
+          "fill-opacity": 0.12,
+        },
+      });
+      map.addLayer({
+        id: accLineLayer,
+        type: "line",
+        source: accSource,
+        paint: {
+          "line-color": "#2457D6",
+          "line-width": 1.2,
+          "line-opacity": 0.6,
+        },
+      });
+    } else {
+      const src = map.getSource(accSource) as maplibregl.GeoJSONSource;
+      src.setData(accData);
+    }
+
+    const locData = userLocation
+      ? {
+          type: "Feature" as const,
+          properties: {},
+          geometry: {
+            type: "Point" as const,
+            coordinates: [userLocation.lon, userLocation.lat],
+          },
+        }
+      : { type: "FeatureCollection" as const, features: [] };
+    if (!map.getSource(locSource)) {
+      map.addSource(locSource, { type: "geojson", data: locData });
+      map.addLayer({
+        id: locLayer,
+        type: "circle",
+        source: locSource,
+        paint: {
+          "circle-radius": 7,
+          "circle-color": "#2457D6",
+          "circle-stroke-color": "#FFFFFF",
+          "circle-stroke-width": 2.5,
+        },
+      });
+    } else {
+      const src = map.getSource(locSource) as maplibregl.GeoJSONSource;
+      src.setData(locData);
     }
 
     const ptData = selectedPixel
@@ -636,12 +999,28 @@ export function AtlasMap({
       const src = map.getSource(ptSource) as maplibregl.GeoJSONSource;
       src.setData(ptData);
     }
-  }, [mapReady, aoiBbox, footprintGeojson, selectedPixel, drawAnchor, drawHover]);
+  }, [
+    mapReady,
+    sceneId,
+    aoiBbox,
+    footprintGeojson,
+    selectedPixel,
+    drawAnchor,
+    drawHover,
+    userLocation,
+  ]);
 
   // Synchronize external viewport updates in comparison modes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !viewport) return;
+    if (
+      !map ||
+      !mapReady ||
+      !viewport ||
+      typeof map.getCenter !== "function"
+    ) {
+      return;
+    }
 
     const currentCenter = map.getCenter();
     const diff =
@@ -660,6 +1039,158 @@ export function AtlasMap({
     isExternalSyncRef.current = false;
   }, [mapReady, viewport]);
 
+  const applyLocationSelection = useCallback(
+    (
+      lon: number,
+      lat: number,
+      label: string,
+      stateName: string,
+      bbox: [number, number, number, number],
+      source: SelectedLocationInfo["source"],
+      accuracyMeters?: number,
+    ) => {
+      setUserLocation({ lon, lat, accuracyMeters, label });
+      setResolvedLocation(label);
+      setLocationError(null);
+      setSearchOpen(false);
+
+      const map = mapRef.current;
+      if (map && typeof map.flyTo === "function") {
+        map.flyTo({
+          center: [lon, lat],
+          zoom: source === "gps" ? 13 : 12,
+          duration: 750,
+          essential: true,
+        });
+      }
+
+      onLocationSelectRef.current?.({
+        label,
+        stateName,
+        lon,
+        lat,
+        bbox,
+        accuracyMeters,
+        source,
+      });
+    },
+    [],
+  );
+
+  const handleSelectPlaceMatch = (match: PlaceMatch) => {
+    setSearchQuery(match.displayName);
+    const isCoord = match.id.startsWith("coords-");
+    applyLocationSelection(
+      match.lon,
+      match.lat,
+      match.displayName,
+      match.stateName,
+      match.bbox,
+      isCoord ? "coords" : "search",
+    );
+  };
+
+  const handleLocateMe = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationError("Geolocation is unavailable in this browser.");
+      return;
+    }
+    setLocatingGps(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lon = pos.coords.longitude;
+        const lat = pos.coords.latitude;
+        const accuracy = Math.round(pos.coords.accuracy);
+        const bbox = bboxAroundPoint(lon, lat, 0.08);
+        const fallbackLabel = describeOfflineLocation(lon, lat);
+
+        applyLocationSelection(
+          lon,
+          lat,
+          fallbackLabel,
+          fallbackLabel,
+          bbox,
+          "gps",
+          accuracy,
+        );
+
+        if (basemap !== "offline") {
+          void reverseGeocodeLocation(lon, lat, undefined, true).then(
+            (name) => {
+              setUserLocation((prev) =>
+                prev && Math.abs(prev.lon - lon) < 1e-4
+                  ? { ...prev, label: name }
+                  : prev,
+              );
+              setResolvedLocation(name);
+              onLocationSelectRef.current?.({
+                label: name,
+                stateName: name,
+                lon,
+                lat,
+                bbox,
+                accuracyMeters: accuracy,
+                source: "gps",
+              });
+            },
+          );
+        }
+        setLocatingGps(false);
+      },
+      (err) => {
+        setLocatingGps(false);
+        setLocationError(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission denied. Search a city or enter coordinates."
+            : "Unable to acquire GPS fix. Search a place or enter lat, lon.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  };
+
+  const handleFitBounds = () => {
+    const map = mapRef.current;
+    if (!map || typeof map.fitBounds !== "function") return;
+    if (tileMetadata) {
+      map.fitBounds(
+        [
+          [tileMetadata.bbox_wgs84[0], tileMetadata.bbox_wgs84[1]],
+          [tileMetadata.bbox_wgs84[2], tileMetadata.bbox_wgs84[3]],
+        ],
+        { padding: 36, duration: 400, maxZoom: 14 },
+      );
+      return;
+    }
+    if (aoiBbox) {
+      map.fitBounds(
+        [
+          [aoiBbox[0], aoiBbox[1]],
+          [aoiBbox[2], aoiBbox[3]],
+        ],
+        { padding: 48, duration: 400, maxZoom: 12 },
+      );
+      return;
+    }
+    map.flyTo({ center: [78.96, 21.15], zoom: 4.5, duration: 400 });
+  };
+
+  const handleToggle3D = () => {
+    const map = mapRef.current;
+    const next = !is3D;
+    setIs3D(next);
+    if (map && typeof map.easeTo === "function") {
+      map.easeTo({ pitch: next ? 45 : 0, duration: 350 });
+    }
+  };
+
+  const activeMapLoading = !compact && (mapTilesLoading || loadingOverlay || locatingGps);
+  const mapLoadEstimate = useEstimatedProgress({
+    active: activeMapLoading,
+    estimatedSeconds: locatingGps ? 4 : loadingOverlay ? 3 : 2.5,
+  });
+
   if (webglFailed) {
     return (
       <RasterTileFallback
@@ -674,12 +1205,18 @@ export function AtlasMap({
     );
   }
 
+  const displayCoords = cursorCoords ?? centerCoords;
+
   return (
     <div
       data-testid="atlas-map-surface"
       data-render-mode="maplibre-webgl"
       aria-label={ariaLabel}
-      className={`relative w-full overflow-hidden rounded-lg border border-atlas-border bg-[#E8EEF5] ${heightClass}`}
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#E8EEF5]"
+          : `relative w-full overflow-hidden rounded-lg border border-atlas-border bg-[#E8EEF5] ${heightClass}`
+      }
     >
       <div
         ref={containerRef}
@@ -689,61 +1226,289 @@ export function AtlasMap({
         }}
       />
 
-      {/* Top-left interactive area select / draw prompt */}
-      <div className="pointer-events-auto absolute left-2.5 top-2.5 z-10 flex flex-wrap items-center gap-2">
-        {onToggleDrawAoi && (
-          <button
-            type="button"
-            onClick={onToggleDrawAoi}
-            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium shadow-sm ${
-              drawAoiMode
-                ? "border-atlas-primary bg-atlas-primary text-white"
-                : "border-atlas-border bg-atlas-surface/95 text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
-            }`}
-          >
-            {drawAoiMode ? "Cancel Area Select" : "Select Area on Map"}
-          </button>
-        )}
-        {drawAoiMode && (
-          <span className="rounded border border-atlas-primary bg-atlas-surface/95 px-2.5 py-1 text-[11px] font-medium text-atlas-primary shadow-sm">
-            {drawAnchor
-              ? "Click 2nd corner to finish box"
-              : "Click 1st corner anywhere on map"}
-          </span>
-        )}
-      </div>
-
-      {/* Bottom-left basemap toggle */}
-      <div className="pointer-events-auto absolute bottom-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setShowBasemap((v) => !v)}
-          className="rounded border border-atlas-border bg-atlas-surface/95 px-2 py-1 text-[11px] font-medium text-atlas-text shadow-sm hover:border-atlas-primary/50"
+      {activeMapLoading && (
+        <div
+          role="status"
+          className="pointer-events-none absolute left-1/2 top-12 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-atlas-border bg-atlas-surface/95 px-3 py-1 text-[11px] font-medium text-atlas-text shadow-sm backdrop-blur-sm sm:top-2.5"
         >
-          Basemap: {showBasemap ? "On" : "Off"}
-        </button>
-        {showBasemap && (
-          <span className="rounded border border-atlas-border bg-atlas-surface/90 px-2 py-1 text-[10px] text-atlas-muted">
-            Reference context only
+          <Loader2
+            className="h-3.5 w-3.5 animate-spin text-atlas-primary"
+            aria-hidden="true"
+          />
+          <span>
+            {locatingGps
+              ? "Locating GPS"
+              : loadingOverlay
+                ? "Preparing map layer"
+                : "Loading map tiles"}
           </span>
-        )}
-      </div>
-
-      {/* Bottom-right live coordinates */}
-      {cursorCoords && (
-        <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-10 rounded border border-atlas-border bg-atlas-surface/95 px-2 py-0.5 text-[10px] text-atlas-text shadow-sm">
-          <span className="tabular-mono">
-            {cursorCoords[0].toFixed(4)}°E, {cursorCoords[1].toFixed(4)}°N
-          </span>
+          {mapLoadEstimate.formatted && (
+            <span className="tabular-mono text-[10px] text-atlas-primary">
+              {mapLoadEstimate.formatted}
+            </span>
+          )}
         </div>
       )}
 
-      {!sceneId && !drawAoiMode && !onToggleDrawAoi && (
-        <div className="pointer-events-none absolute inset-x-4 top-3 flex justify-center">
-          <div className="rounded-lg border border-atlas-border bg-atlas-surface/95 px-3 py-1.5 text-center text-xs text-atlas-muted shadow-sm">
-            Pan/zoom India or choose a [Ready] scene to view orbital imagery.
+      {!compact && interactive && (
+        <>
+          {/* Top-left real-time location search, GPS My Location, and AOI box select */}
+          <div className="pointer-events-auto absolute left-2.5 top-2.5 z-10 flex max-w-[calc(100%-64px)] flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative">
+                <div className="flex h-8 items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-surface/95 px-2 shadow-sm backdrop-blur-sm focus-within:border-atlas-primary focus-within:ring-1 focus-within:ring-atlas-primary">
+                  <Search
+                    className="h-3.5 w-3.5 shrink-0 text-atlas-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setSearchOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setSearchOpen(false);
+                      } else if (e.key === "Enter" && searchResults.length > 0) {
+                        e.preventDefault();
+                        handleSelectPlaceMatch(searchResults[0]);
+                      }
+                    }}
+                    placeholder="Search place or lat, lon…"
+                    aria-label="Search map location"
+                    className="w-40 bg-transparent text-xs text-atlas-text placeholder:text-atlas-muted focus:outline-none sm:w-52"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear location search"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSearchResults([]);
+                        setSearchOpen(false);
+                      }}
+                      className="rounded p-0.5 text-atlas-muted hover:text-atlas-text"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {searchOpen &&
+                  (searchingPlaces || searchResults.length > 0) && (
+                    <ul
+                      role="listbox"
+                      aria-label="Location search results"
+                      className="absolute left-0 top-9 z-30 max-h-56 w-72 overflow-y-auto rounded-md border border-atlas-border bg-atlas-surface p-1 text-xs shadow-md"
+                    >
+                      {searchingPlaces && searchResults.length === 0 ? (
+                        <li className="px-2 py-1.5 text-atlas-muted">
+                          Searching locations…
+                        </li>
+                      ) : (
+                        searchResults.map((match) => (
+                          <li key={match.id}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectPlaceMatch(match)}
+                              className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-atlas-bg"
+                            >
+                              <MapPin
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atlas-primary"
+                                aria-hidden="true"
+                              />
+                              <span className="min-w-0">
+                                <span className="block truncate font-medium text-atlas-text">
+                                  {match.name}
+                                </span>
+                                <span className="block truncate text-[11px] text-atlas-muted">
+                                  {match.displayName}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLocateMe}
+                disabled={locatingGps}
+                title="Jump to my real-time GPS location"
+                aria-label="Use my real-time location"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-surface/95 px-2.5 text-[11px] font-medium text-atlas-text shadow-sm backdrop-blur-sm hover:border-atlas-primary/60 hover:text-atlas-primary disabled:opacity-60"
+              >
+                <LocateFixed
+                  className={`h-3.5 w-3.5 text-atlas-primary ${
+                    locatingGps ? "animate-pulse" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">
+                  {locatingGps ? "Locating…" : "My Location"}
+                </span>
+              </button>
+
+              {onToggleDrawAoi && (
+                <button
+                  type="button"
+                  onClick={onToggleDrawAoi}
+                  className={`h-8 rounded-md border px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-sm ${
+                    drawAoiMode
+                      ? "border-atlas-primary bg-atlas-primary text-white"
+                      : "border-atlas-border bg-atlas-surface/95 text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
+                  }`}
+                >
+                  {drawAoiMode ? "Cancel Area Select" : "Select Area on Map"}
+                </button>
+              )}
+            </div>
+
+            {drawAoiMode && (
+              <span className="w-fit rounded border border-atlas-primary bg-atlas-surface/95 px-2.5 py-1 text-[11px] font-medium text-atlas-primary shadow-sm">
+                {drawAnchor
+                  ? "Click 2nd corner to finish box"
+                  : "Click 1st corner anywhere on map"}
+              </span>
+            )}
+
+            {locationError && (
+              <div className="flex w-fit items-center gap-2 rounded border border-atlas-border bg-atlas-surface/95 px-2.5 py-1 text-[11px] text-atlas-text shadow-sm">
+                <span>{locationError}</span>
+                <button
+                  type="button"
+                  aria-label="Dismiss location notice"
+                  onClick={() => setLocationError(null)}
+                  className="text-atlas-muted hover:text-atlas-text"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
-        </div>
+
+          {/* Right-side GIS quick controls below MapLibre NavigationControl */}
+          <div className="pointer-events-auto absolute right-2.5 top-[106px] z-10 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={handleFitBounds}
+              title="Fit map to active scene or region"
+              aria-label="Fit map to active scene or region"
+              className="flex h-[29px] w-[29px] items-center justify-center rounded border border-atlas-border bg-atlas-surface/95 text-atlas-text shadow-sm hover:border-atlas-primary/60 hover:text-atlas-primary"
+            >
+              <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={handleToggle3D}
+              aria-pressed={is3D}
+              title={is3D ? "Switch to 2D top-down view" : "Tilt to 3D perspective"}
+              aria-label="Toggle 3D map tilt"
+              className={`flex h-[29px] w-[29px] items-center justify-center rounded border text-[10px] font-semibold shadow-sm ${
+                is3D
+                  ? "border-atlas-primary bg-atlas-primary text-white"
+                  : "border-atlas-border bg-atlas-surface/95 text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
+              }`}
+            >
+              {is3D ? "2D" : "3D"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              title={isFullscreen ? "Exit fullscreen map" : "Expand map fullscreen"}
+              aria-label={
+                isFullscreen ? "Exit fullscreen map" : "Expand map fullscreen"
+              }
+              className="flex h-[29px] w-[29px] items-center justify-center rounded border border-atlas-border bg-atlas-surface/95 text-atlas-text shadow-sm hover:border-atlas-primary/60 hover:text-atlas-primary"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
+          {/* Bottom-left basemap mode switcher + scientific layer opacity */}
+          <div className="pointer-events-auto absolute bottom-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Basemap style"
+              className="inline-flex items-center rounded-md border border-atlas-border bg-atlas-surface/95 p-0.5 text-[11px] shadow-sm backdrop-blur-sm"
+            >
+              <Layers
+                className="mx-1.5 h-3 w-3 text-atlas-muted"
+                aria-hidden="true"
+              />
+              {BASEMAP_OPTIONS.map((opt) => {
+                const active = basemap === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setBasemap(opt.id)}
+                    className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                      active
+                        ? "bg-atlas-primary text-white"
+                        : "text-atlas-muted hover:text-atlas-text"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {sceneId && tileMetadata && (
+              <label className="flex items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-surface/95 px-2 py-1 text-[11px] text-atlas-muted shadow-sm backdrop-blur-sm">
+                <span>Layer</span>
+                <input
+                  type="range"
+                  min={20}
+                  max={100}
+                  value={Math.round(overlayOpacity * 100)}
+                  aria-label="Scientific layer opacity"
+                  onChange={(e) =>
+                    setOverlayOpacity(Number(e.target.value) / 100)
+                  }
+                  className="h-1.5 w-16 accent-atlas-primary"
+                />
+                <span className="tabular-mono text-atlas-text">
+                  {Math.round(overlayOpacity * 100)}%
+                </span>
+              </label>
+            )}
+          </div>
+
+          {/* Bottom-right live resolved location name + coordinates + zoom (positioned above ScaleControl) */}
+          <div className="pointer-events-none absolute bottom-8 right-2.5 z-10 flex max-w-[calc(100%-20px)] flex-wrap items-center gap-2 rounded-md border border-atlas-border bg-atlas-surface/95 px-2.5 py-1 text-[11px] text-atlas-text shadow-sm backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1 truncate font-medium">
+              <MapPin
+                className="h-3 w-3 shrink-0 text-atlas-primary"
+                aria-hidden="true"
+              />
+              <span className="max-w-[200px] truncate">{resolvedLocation}</span>
+            </span>
+            {userLocation?.accuracyMeters && (
+              <span className="tabular-mono rounded bg-atlas-bg px-1 text-[10px] text-atlas-muted">
+                ±{userLocation.accuracyMeters} m
+              </span>
+            )}
+            <span className="tabular-mono text-[10px] text-atlas-muted">
+              {formatCoordinates(displayCoords[0], displayCoords[1], 4)}
+            </span>
+            <span className="tabular-mono text-[10px] text-atlas-muted">
+              Z{zoomLevel.toFixed(1)}
+            </span>
+          </div>
+        </>
       )}
     </div>
   );

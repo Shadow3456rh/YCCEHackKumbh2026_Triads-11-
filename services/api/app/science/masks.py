@@ -11,6 +11,11 @@ from app.schemas.scenes import SensorType
 from app.science.config import load_science_config
 from app.science.indices import SpectralIndices, aggregate_emit_window
 
+try:
+    import spectraearth_rs as _rust_ext
+except ImportError:  # pragma: no cover - optional compiled extension fallback
+    _rust_ext = None
+
 
 class ExclusionBit(IntFlag):
     """Bitmask flags describing why a pixel is excluded from agricultural stress analysis."""
@@ -129,10 +134,106 @@ def compute_confounder_masks(
     indices: SpectralIndices,
     sam_angle: np.ndarray,
     historical_max_ndvi: np.ndarray | None = None,
+    use_rust: bool = True,
 ) -> ConfounderMaskResult:
     """Apply quality class exclusions and spectral+persistence confounder rejection."""
     cfg = load_science_config()
     h, w, _ = cube_bip.shape
+
+    if (
+        use_rust
+        and _rust_ext is not None
+        and hasattr(_rust_ext, "compute_confounder_masks_f32")
+        and (h * w) >= 64
+    ):
+        blue, green, red, swir1 = _extract_confounder_channels(
+            cube_bip,
+            sensor=sensor,
+            band_names=band_names,
+            wavelengths_nm=wavelengths_nm,
+            valid_band_mask=valid_band_mask,
+        )
+        scl_lut = np.zeros(256, dtype=np.uint16)
+        if sensor == "sentinel2":
+            scl_pol = cfg["scl_policy"]
+            for code in scl_pol["excluded_nodata"]:
+                if 0 <= int(code) < 256:
+                    scl_lut[int(code)] |= int(ExclusionBit.NODATA)
+            for code in scl_pol["excluded_cloud"]:
+                if 0 <= int(code) < 256:
+                    scl_lut[int(code)] |= int(ExclusionBit.CLOUD)
+            for code in scl_pol["excluded_shadow"]:
+                if 0 <= int(code) < 256:
+                    scl_lut[int(code)] |= int(ExclusionBit.SHADOW)
+            for code in scl_pol["excluded_water"]:
+                if 0 <= int(code) < 256:
+                    scl_lut[int(code)] |= int(ExclusionBit.WATER)
+            for code in scl_pol["excluded_snow_ice"]:
+                if 0 <= int(code) < 256:
+                    scl_lut[int(code)] |= int(ExclusionBit.SNOW_ICE)
+
+        roof_cfg = cfg["confounders"]["bright_roof"]
+        soil_cfg = cfg["confounders"]["bare_soil"]
+        roof_params = np.array(
+            [
+                float(roof_cfg["blue_min"]),
+                float(roof_cfg["red_min"]),
+                float(roof_cfg["visible_mean_min"]),
+                float(roof_cfg["swir1_min"]),
+                float(roof_cfg["ndvi_max"]),
+                float(roof_cfg["historical_crop_ndvi_min"]),
+            ],
+            dtype=np.float64,
+        )
+        soil_params = np.array(
+            [
+                float(soil_cfg["ndvi_max"]),
+                float(soil_cfg["ndre_max"]),
+                float(soil_cfg["bsi_min"]),
+                float(soil_cfg["historical_crop_ndvi_min"]),
+            ],
+            dtype=np.float64,
+        )
+        hist_arg = (
+            np.ascontiguousarray(historical_max_ndvi, dtype=np.float32)
+            if historical_max_ndvi is not None
+            else None
+        )
+        bitmask, valid_obs, eligible, raw_reasons = _rust_ext.compute_confounder_masks_f32(
+            np.ascontiguousarray(cube_bip, dtype=np.float32),
+            np.ascontiguousarray(quality_class, dtype=np.int32),
+            np.ascontiguousarray(valid_data_mask, dtype=bool),
+            sensor == "sentinel2",
+            np.ascontiguousarray(blue, dtype=np.float32),
+            np.ascontiguousarray(green, dtype=np.float32),
+            np.ascontiguousarray(red, dtype=np.float32),
+            np.ascontiguousarray(swir1, dtype=np.float32),
+            np.ascontiguousarray(indices.ndvi, dtype=np.float32),
+            np.ascontiguousarray(indices.ndre, dtype=np.float32),
+            np.ascontiguousarray(indices.bsi, dtype=np.float32),
+            np.ascontiguousarray(sam_angle, dtype=np.float32),
+            hist_arg,
+            scl_lut,
+            roof_params,
+            soil_params,
+            max_threads=4,
+        )
+        total_px = max(1, h * w)
+        reason_counts: dict[str, int] = {}
+        for bit, code in REASON_CODES.items():
+            bit_idx = int(bit).bit_length() - 1
+            cnt = int(raw_reasons[bit_idx]) if 0 <= bit_idx < len(raw_reasons) else 0
+            if cnt > 0:
+                reason_counts[code] = cnt
+        return ConfounderMaskResult(
+            bitmask=bitmask,
+            valid_observation_mask=valid_obs,
+            eligible_mask=eligible,
+            valid_coverage_pct=round((int(valid_obs.sum()) / total_px) * 100.0, 2),
+            eligible_coverage_pct=round((int(eligible.sum()) / total_px) * 100.0, 2),
+            reason_counts=reason_counts,
+        )
+
     bitmask = np.zeros((h, w), dtype=np.uint16)
 
     q_arr = np.asarray(quality_class, dtype=np.int32)

@@ -15,6 +15,7 @@ export function Header() {
   const {
     regionId,
     setRegionId,
+    customRegion,
     mode,
     setMode,
     selectedScene,
@@ -77,6 +78,9 @@ export function Header() {
                   {option.label}
                 </option>
               ))}
+              {customRegion && (
+                <option value={customRegion.id}>{customRegion.label}</option>
+              )}
             </select>
           </div>
 

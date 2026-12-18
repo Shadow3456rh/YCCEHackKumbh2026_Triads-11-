@@ -30,6 +30,7 @@ import {
   sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
+import { formatCoordinates } from "@/lib/geo/location";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 type ExplorerTab = "live" | "local";
@@ -38,6 +39,7 @@ export function DataExplorerView() {
   const router = useRouter();
   const {
     selectedRegion,
+    setCustomRegion,
     mode,
     setMode,
     scenes,
@@ -51,6 +53,7 @@ export function DataExplorerView() {
     selectedPixel,
     setSelectedPixel,
     tileMetadata,
+    loadingTileMetadata,
     tileMetadataError,
     reloadRuntimeSceneData,
   } = useAtlas();
@@ -507,6 +510,16 @@ export function DataExplorerView() {
                 </div>
               </form>
 
+              {searching && (
+                <StatusBanner
+                  tone="accent"
+                  loading
+                  estimatedSeconds={6}
+                  title="Searching satellite catalogs"
+                  detail="Querying Sentinel-2 L2A & NASA EMIT L2A over the selected AOI."
+                />
+              )}
+
               {searchError && (
                 <StatusBanner title="Catalog search error" detail={searchError} />
               )}
@@ -515,6 +528,8 @@ export function DataExplorerView() {
                 <StatusBanner
                   tone="accent"
                   loading={activeJob.state === "queued" || activeJob.state === "running"}
+                  estimatedSeconds={activeJob.job_type === "fetch" ? 45 : 8}
+                  progress={activeJob.progress_if_known}
                   title={`Job ${activeJob.job_type} (${activeJob.state})`}
                   detail={activeJob.message}
                 />
@@ -657,6 +672,15 @@ export function DataExplorerView() {
                 )}
               </form>
 
+              {importing && (
+                <StatusBanner
+                  tone="accent"
+                  loading
+                  estimatedSeconds={4}
+                  title="Importing local dataset"
+                  detail="Validating georeferencing, wavelengths, and checksums."
+                />
+              )}
               {importError && (
                 <StatusBanner title="Local dataset validation failed" detail={importError} />
               )}
@@ -689,6 +713,15 @@ export function DataExplorerView() {
               </button>
             </div>
 
+            {preparingSceneId && (
+              <StatusBanner
+                tone="accent"
+                loading
+                estimatedSeconds={5}
+                title="Normalizing reflectance cube"
+                detail={`Building aligned analysis cube for ${preparingSceneId}.`}
+              />
+            )}
             {prepareError && (
               <StatusBanner title="Preparation error" detail={prepareError} />
             )}
@@ -839,6 +872,7 @@ export function DataExplorerView() {
             sceneId={selectedSceneId}
             tileMetadata={tileMetadata}
             compareLayer={activeLayer}
+            loadingOverlay={loadingTileMetadata || Boolean(preparingSceneId)}
             footprintGeojson={selectedScene?.footprint_geojson ?? null}
             aoiBbox={parsedBbox}
             selectedPixel={selectedPixel}
@@ -854,6 +888,22 @@ export function DataExplorerView() {
               setTab("live");
               setMode("live");
               void runSearch(bbox);
+            }}
+            onLocationSelect={(loc) => {
+              setCustomRegion({
+                id: "custom-location-aoi",
+                label: loc.label,
+                stateName: loc.stateName,
+                bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
+                bbox: loc.bbox,
+              });
+              setMinLon(loc.bbox[0].toString());
+              setMinLat(loc.bbox[1].toString());
+              setMaxLon(loc.bbox[2].toString());
+              setMaxLat(loc.bbox[3].toString());
+              setTab("live");
+              setMode("live");
+              void runSearch(loc.bbox);
             }}
           />
 

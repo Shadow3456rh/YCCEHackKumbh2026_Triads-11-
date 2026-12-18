@@ -8,6 +8,11 @@ import numpy as np
 
 from app.science.config import load_science_config
 
+try:
+    import spectraearth_rs as _rust_ext
+except ImportError:  # pragma: no cover - optional compiled extension fallback
+    _rust_ext = None
+ 
 
 @dataclass
 class SpectralIndices:
@@ -52,10 +57,38 @@ def _empty_nan(shape: tuple[int, int]) -> np.ndarray:
 def compute_sentinel2_indices(
     cube_bip: np.ndarray,
     band_names: list[str],
+    *,
+    use_rust: bool = True,
 ) -> SpectralIndices:
     """Compute NDVI, NDRE, NDMI, CI_red_edge, and BSI from calibrated Sentinel-2 L2A bands."""
     h, w, _ = cube_bip.shape
     idx_map = {name: i for i, name in enumerate(band_names)}
+
+    if (
+        use_rust
+        and _rust_ext is not None
+        and hasattr(_rust_ext, "compute_sentinel2_indices_f32")
+        and (h * w) >= 64
+    ):
+        cube_f32 = np.ascontiguousarray(cube_bip, dtype=np.float32)
+        ndvi, ndre, ndmi, ci_re, bsi = _rust_ext.compute_sentinel2_indices_f32(
+            cube_f32,
+            idx_map.get("B02", -1),
+            idx_map.get("B04", -1),
+            idx_map.get("B05", -1),
+            idx_map.get("B08", -1),
+            idx_map.get("B8A", -1),
+            idx_map.get("B11", -1),
+            max_threads=4,
+        )
+        return SpectralIndices(
+            ndvi=ndvi,
+            ndre=ndre,
+            ndmi=ndmi,
+            ci_red_edge=ci_re,
+            bsi=bsi,
+            red_edge_slope=None,
+        )
 
     def _band(name: str) -> np.ndarray | None:
         pos = idx_map.get(name)
@@ -123,10 +156,56 @@ def compute_emit_indices(
     cube_bip: np.ndarray,
     wavelengths_nm: list[float],
     valid_band_mask: np.ndarray,
+    *,
+    use_rust: bool = True,
 ) -> SpectralIndices:
     """Compute bandpass-aggregated NDVI, NDRE, NDMI, CI_red_edge, BSI, and red-edge slope."""
     cfg = load_science_config()["emit_bandpass_windows_nm"]
     h, w, _ = cube_bip.shape
+
+    if (
+        use_rust
+        and _rust_ext is not None
+        and hasattr(_rust_ext, "compute_emit_indices_f32")
+        and (h * w) >= 64
+    ):
+        wl = np.asarray(wavelengths_nm, dtype=np.float64)
+        v_mask = np.ascontiguousarray(valid_band_mask, dtype=bool)
+
+        def _win_mask(key: str) -> np.ndarray:
+            lo, hi = cfg[key]["range_nm"]
+            return np.ascontiguousarray(v_mask & (wl >= float(lo)) & (wl <= float(hi)), dtype=bool)
+
+        blue_m = _win_mask("blue")
+        red_m = _win_mask("red")
+        re_low_m = _win_mask("red_edge_low")
+        re_high_m = _win_mask("red_edge_high")
+        nir_m = _win_mask("nir")
+        swir1_m = _win_mask("swir1")
+        re_low_nm = float(wl[re_low_m].mean()) if re_low_m.any() else None
+        re_high_nm = float(wl[re_high_m].mean()) if re_high_m.any() else None
+
+        cube_f32 = np.ascontiguousarray(cube_bip, dtype=np.float32)
+        ndvi, ndre, ndmi, ci_re, bsi, slope = _rust_ext.compute_emit_indices_f32(
+            cube_f32,
+            blue_m,
+            red_m,
+            re_low_m,
+            re_high_m,
+            nir_m,
+            swir1_m,
+            re_low_nm=re_low_nm,
+            re_high_nm=re_high_nm,
+            max_threads=4,
+        )
+        return SpectralIndices(
+            ndvi=ndvi,
+            ndre=ndre,
+            ndmi=ndmi,
+            ci_red_edge=ci_re,
+            bsi=bsi,
+            red_edge_slope=slope,
+        )
 
     blue, _ = aggregate_emit_window(
         cube_bip, wavelengths_nm, valid_band_mask, tuple(cfg["blue"]["range_nm"])

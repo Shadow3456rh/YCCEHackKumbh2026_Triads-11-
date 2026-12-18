@@ -1,11 +1,13 @@
 "use client";
 
 import React, { memo, useEffect, useMemo, useState } from "react";
+import { HelpCircle } from "lucide-react";
 import type {
   PixelReferenceSpectrum,
   PixelSample,
   SensorType,
 } from "@/lib/api/types";
+import { describeWavelengthBand } from "@/lib/science/plain-language";
 
 interface SpectralPlotProps {
   sensor: SensorType | null;
@@ -62,6 +64,7 @@ export const SpectralPlot = memo(function SpectralPlot({
   onRenderComplete,
 }: SpectralPlotProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [showGuide, setShowGuide] = useState<boolean>(false);
 
   useEffect(() => {
     setHoveredIdx(null);
@@ -176,6 +179,15 @@ export const SpectralPlot = memo(function SpectralPlot({
     const redEdgeStart = scaleX(Math.max(minWl, 680));
     const redEdgeEnd = scaleX(Math.min(maxWl, 880));
 
+    const zoneMarkers = [
+      { label: "Visible", wl: 550 },
+      { label: "Red Edge", wl: 740 },
+      { label: "NIR", wl: 880 },
+      { label: "SWIR Water", wl: 1750 },
+    ]
+      .filter((z) => z.wl >= minWl + 30 && z.wl <= maxWl - 40)
+      .map((z) => ({ label: z.label, x: scaleX(z.wl) }));
+
     return {
       minWl,
       maxWl,
@@ -188,6 +200,7 @@ export const SpectralPlot = memo(function SpectralPlot({
       yTicks,
       redEdgeStart,
       redEdgeEnd,
+      zoneMarkers,
     };
   }, [sensor, samples, reference]);
 
@@ -195,6 +208,10 @@ export const SpectralPlot = memo(function SpectralPlot({
     hoveredIdx !== null && geometry
       ? geometry.plottedSamples[hoveredIdx]?.sample ?? null
       : null;
+
+  const activeBandInfo = activeSample
+    ? describeWavelengthBand(activeSample.wavelength_nm, activeSample.band_id)
+    : null;
 
   if (!geometry) {
     return (
@@ -225,17 +242,26 @@ export const SpectralPlot = memo(function SpectralPlot({
             ? "Sentinel-2 L2A Reflectance (12 bands)"
             : "NASA EMIT L2A Reflectance"}
         </span>
-        <div className="flex items-center gap-3 text-atlas-muted">
+        <div className="flex flex-wrap items-center gap-3 text-atlas-muted">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-0.5 w-3 bg-atlas-primary" />
-            <span>Measured</span>
+            <span>Your Pixel</span>
           </span>
           {reference && (
             <span className="inline-flex items-center gap-1">
               <span className="inline-block h-0.5 w-3 border-t border-dashed border-atlas-muted" />
-              <span>Reference</span>
+              <span>Healthy Crop Ref</span>
             </span>
           )}
+          <button
+            type="button"
+            aria-expanded={showGuide}
+            onClick={() => setShowGuide((v) => !v)}
+            className="inline-flex items-center gap-1 rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] font-medium text-atlas-primary hover:border-atlas-primary/50"
+          >
+            <HelpCircle className="h-3 w-3" aria-hidden="true" />
+            <span>{showGuide ? "Hide Guide" : "How to read"}</span>
+          </button>
         </div>
       </div>
 
@@ -256,6 +282,21 @@ export const SpectralPlot = memo(function SpectralPlot({
             fillOpacity={0.05}
           />
         )}
+
+        {/* Subtle spectral zone labels along top of plot */}
+        {geometry.zoneMarkers.map((zone) => (
+          <text
+            key={zone.label}
+            x={zone.x}
+            y={MARGIN.top + 10}
+            textAnchor="middle"
+            fontSize="8.5"
+            className="fill-atlas-muted font-medium"
+            opacity={0.85}
+          >
+            {zone.label}
+          </text>
+        ))}
 
         {/* Horizontal gridlines & Y ticks */}
         {geometry.yTicks.map((tick) => (
@@ -440,18 +481,23 @@ export const SpectralPlot = memo(function SpectralPlot({
 
       {/* Band hover / truth bar */}
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-atlas-border pt-1.5 text-[11px]">
-        {activeSample ? (
-          <span className="tabular-mono text-atlas-text">
-            {activeSample.band_id} ({activeSample.wavelength_nm} nm):{" "}
-            {activeSample.reflectance !== null
-              ? activeSample.reflectance.toFixed(4)
-              : "unavailable"}{" "}
-            [{activeSample.quality_flags.join(", ") || "ok"}]
-          </span>
+        {activeSample && activeBandInfo ? (
+          <div className="space-y-0.5">
+            <span className="tabular-mono block font-medium text-atlas-text">
+              {activeSample.band_id} · {activeBandInfo.zone} ({activeSample.wavelength_nm} nm):{" "}
+              {activeSample.reflectance !== null
+                ? activeSample.reflectance.toFixed(4)
+                : "unavailable"}{" "}
+              [{activeSample.quality_flags.join(", ") || "ok"}]
+            </span>
+            <span className="block text-[10px] text-atlas-muted">
+              {activeBandInfo.meaning}
+            </span>
+          </div>
         ) : (
           <span className="text-atlas-muted">
             {sensor === "sentinel2"
-              ? "12 measured Sentinel-2 bands"
+              ? "Hover any of the 12 blue dots to see what that light band tells us."
               : "Hover a point to inspect band quality."}
           </span>
         )}
@@ -460,6 +506,26 @@ export const SpectralPlot = memo(function SpectralPlot({
           {geometry.plottedSamples.length} valid bands
         </span>
       </div>
+
+      {showGuide && (
+        <div className="mt-2 space-y-1.5 rounded-md border border-atlas-border bg-atlas-bg/70 p-2.5 text-[11px] leading-relaxed text-atlas-muted">
+          <p className="font-medium text-atlas-text">
+            Quick Guide: Reading the Plant Light Curve
+          </p>
+          <p>
+            <strong className="text-atlas-text">1. Visible Dip (490–665 nm):</strong>{" "}
+            Healthy leaves absorb red light for photosynthesis, so the blue line stays low here.
+          </p>
+          <p>
+            <strong className="text-atlas-text">2. Steep Red-Edge Jump (705–865 nm):</strong>{" "}
+            Healthy leaf cells bounce Near-Infrared (NIR) light upward sharply. A flatter jump means weaker canopy vigor.
+          </p>
+          <p>
+            <strong className="text-atlas-text">3. SWIR Moisture Dip (1610–2190 nm):</strong>{" "}
+            Water inside leaves absorbs SWIR light; if the right side rises above the dashed healthy curve, crops may be drying out.
+          </p>
+        </div>
+      )}
     </div>
   );
 });

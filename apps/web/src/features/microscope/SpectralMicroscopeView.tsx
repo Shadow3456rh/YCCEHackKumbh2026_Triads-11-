@@ -22,11 +22,17 @@ import {
   recordPixelTiming,
   type PixelTimingRecord,
 } from "@/lib/performance/pixel-timing";
+import { formatCoordinates } from "@/lib/geo/location";
+import {
+  interpretIndex,
+  interpretSeverity,
+} from "@/lib/science/plain-language";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 export function SpectralMicroscopeView() {
   const {
     selectedRegion,
+    setCustomRegion,
     scenes,
     selectedSceneId,
     selectedScene,
@@ -36,6 +42,7 @@ export function SpectralMicroscopeView() {
     selectedPixel,
     setSelectedPixel,
     tileMetadata,
+    loadingTileMetadata,
     tileMetadataError,
   } = useAtlas();
 
@@ -204,6 +211,12 @@ export function SpectralMicroscopeView() {
     severityCategory && SEVERITY_COLORS[severityCategory]
       ? SEVERITY_COLORS[severityCategory]
       : "#9BA8B7";
+  const severitySummary = interpretSeverity(
+    severityScore,
+    severityCategory,
+    pixelData?.analysis_status,
+    pixelData?.rejection_reasons ?? [],
+  );
 
   return (
     <div className="space-y-4">
@@ -279,8 +292,30 @@ export function SpectralMicroscopeView() {
               footprintGeojson={selectedScene?.footprint_geojson ?? null}
               aoiBbox={selectedRegion?.bbox ?? null}
               selectedPixel={selectedPixel}
+              loadingOverlay={loadingTileMetadata}
               onPixelClick={handleMapClick}
-              heightClass="h-[360px] lg:h-[440px]"
+              onLocationSelect={(loc) => {
+                setCustomRegion({
+                  id: "custom-location-aoi",
+                  label: loc.label,
+                  stateName: loc.stateName,
+                  bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
+                  bbox: loc.bbox,
+                });
+                if (tileMetadata) {
+                  const [minX, minY, maxX, maxY] = tileMetadata.bbox_wgs84;
+                  if (
+                    loc.lon >= minX &&
+                    loc.lon <= maxX &&
+                    loc.lat >= minY &&
+                    loc.lat <= maxY
+                  ) {
+                    pendingClickTsRef.current = performance.now();
+                    setSelectedPixel({ lon: loc.lon, lat: loc.lat });
+                  }
+                }
+              }}
+              heightClass="h-[420px] lg:h-[500px]"
               ariaLabel="Spectral Microscope interactive satellite map"
             />
 
@@ -456,6 +491,7 @@ export function SpectralMicroscopeView() {
             <StatusBanner
               tone="accent"
               loading
+              estimatedSeconds={0.5}
               title="Loading spectrum"
               detail="Reading local reflectance cube."
             />
@@ -490,53 +526,75 @@ export function SpectralMicroscopeView() {
             onRenderComplete={handlePlotRenderComplete}
           />
 
-          {/* Compact Index Cards */}
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {(
-              [
-                { label: "NDVI", value: pixelData?.indices.ndvi },
-                { label: "NDRE", value: pixelData?.indices.ndre },
-                { label: "NDMI", value: pixelData?.indices.ndmi },
-                { label: "SAM Angle (rad)", value: pixelData?.indices.sam_angle },
-              ] as const
-            ).map((item) => (
-              <div
-                key={item.label}
-                className="rounded-lg border border-atlas-border bg-atlas-bg/50 p-2.5"
-              >
-                <p className="text-[11px] text-atlas-muted">{item.label}</p>
-                <p className="tabular-mono mt-0.5 text-sm font-semibold text-atlas-text">
-                  {formatMetric(item.value, 4)}
+          {/* Prominent Current Crop Health Score & Status Card */}
+          <div className="space-y-3 rounded-lg border border-atlas-border bg-atlas-surface p-3.5 text-xs shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-atlas-muted">
+                  Current Stress Score (0–100)
                 </p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="font-heading text-2xl font-bold tracking-tight text-atlas-text tabular-mono">
+                    {severitySummary.scoreDisplay}
+                  </span>
+                  <span className="text-xs font-semibold text-atlas-text">
+                    {severitySummary.headline}
+                  </span>
+                </div>
               </div>
-            ))}
-          </div>
-
-          {/* Agricultural Stress Severity Card */}
-          <div className="space-y-2 rounded-lg border border-atlas-border bg-atlas-bg/40 p-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-atlas-text">
-                Stress Severity (0–100)
-              </span>
-              <span
-                className="inline-flex items-center gap-1.5 rounded border border-atlas-border bg-atlas-surface px-2 py-0.5 text-[11px] font-medium text-atlas-text"
-              >
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-bg px-2.5 py-1 text-[11px] font-semibold text-atlas-text">
                 <span
                   aria-hidden="true"
                   className="inline-block h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: severityBadgeColor }}
                 />
                 {severityLabel(severityCategory)}
-                {severityScore !== null ? ` (${severityScore.toFixed(1)})` : ""}
               </span>
             </div>
 
+            {/* 0-100 segmented severity scale with live score pin */}
+            <div className="space-y-1">
+              <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-atlas-bg">
+                <div className="flex h-full w-full opacity-85">
+                  <div className="h-full w-[25%]" style={{ backgroundColor: "#2E7D32" }} />
+                  <div className="h-full w-[20%]" style={{ backgroundColor: "#D6A600" }} />
+                  <div className="h-full w-[25%]" style={{ backgroundColor: "#DD751E" }} />
+                  <div className="h-full w-[30%]" style={{ backgroundColor: "#B83232" }} />
+                </div>
+                {severitySummary.clampedPct !== null && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 h-full w-1.5 -translate-x-1/2 rounded-sm border border-white bg-atlas-text shadow"
+                    style={{ left: `${severitySummary.clampedPct}%` }}
+                  />
+                )}
+              </div>
+              <div className="flex justify-between text-[10px] text-atlas-muted tabular-mono">
+                <span>0 Healthy</span>
+                <span>25 Mild</span>
+                <span>45 Mod</span>
+                <span>70 Severe</span>
+                <span>100</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-md border border-atlas-border bg-atlas-bg/60 p-2.5">
+              <p className="text-[11px] leading-relaxed text-atlas-text">
+                <strong className="font-semibold">What this means:</strong>{" "}
+                {severitySummary.plainExplanation}
+              </p>
+              <p className="text-[11px] leading-relaxed text-atlas-muted">
+                <strong className="font-semibold text-atlas-text">Field check:</strong>{" "}
+                {severitySummary.fieldAction}
+              </p>
+            </div>
+
             {pixelData && (
-              <>
+              <div className="space-y-1 border-t border-atlas-border pt-2">
                 {pixelData.severity.contributing_factors.length > 0 && (
                   <p className="text-[11px] text-atlas-muted">
-                    Factors:{" "}
-                    <span className="text-atlas-text">
+                    Key Drivers:{" "}
+                    <span className="font-medium text-atlas-text">
                       {pixelData.severity.contributing_factors.join(" · ")}
                     </span>
                   </p>
@@ -545,12 +603,64 @@ export function SpectralMicroscopeView() {
                   {pixelData.severity.uncertainty_note}
                 </p>
                 <p className="tabular-mono text-[11px] text-atlas-muted">
-                  Class:{" "}
+                  Surface:{" "}
                   {pixelData.quality_label ?? pixelData.quality_class ?? "—"} ·
                   Pixel ({pixelData.row ?? "—"}, {pixelData.col ?? "—"})
                 </p>
-              </>
+              </div>
             )}
+          </div>
+
+          {/* Readable Plant Health Indicator Cards */}
+          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+            {(
+              [
+                { key: "ndvi", label: "NDVI", value: pixelData?.indices.ndvi },
+                { key: "ndre", label: "NDRE", value: pixelData?.indices.ndre },
+                { key: "ndmi", label: "NDMI", value: pixelData?.indices.ndmi },
+                { key: "sam_angle", label: "SAM Angle (rad)", value: pixelData?.indices.sam_angle },
+              ] as const
+            ).map((item) => {
+              const interp = interpretIndex(item.key, item.value);
+              return (
+                <div
+                  key={item.label}
+                  className="flex flex-col justify-between gap-1.5 rounded-lg border border-atlas-border bg-atlas-bg/50 p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold text-atlas-text">
+                        {interp.plainTitle}
+                      </p>
+                      <p className="text-[10px] text-atlas-muted">{item.label}</p>
+                    </div>
+                    <span className="rounded border border-atlas-border bg-atlas-surface px-1.5 py-0.5 text-[10px] font-medium text-atlas-primary">
+                      {interp.statusText}
+                    </span>
+                  </div>
+
+                  <p className="tabular-mono text-base font-bold text-atlas-text">
+                    {formatMetric(item.value, 4)}
+                  </p>
+
+                  {interp.fillPct !== null && (
+                    <div
+                      aria-hidden="true"
+                      className="h-1.5 w-full overflow-hidden rounded-full bg-atlas-border/70"
+                    >
+                      <div
+                        className="h-full rounded-full bg-atlas-primary transition-all"
+                        style={{ width: `${interp.fillPct}%` }}
+                      />
+                    </div>
+                  )}
+
+                  <p className="text-[10px] leading-snug text-atlas-muted">
+                    {interp.meaning}
+                  </p>
+                </div>
+              );
+            })}
           </div>
 
           {/* Neutral Operational Performance Readout */}

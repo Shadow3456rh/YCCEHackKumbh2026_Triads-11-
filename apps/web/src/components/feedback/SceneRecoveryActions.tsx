@@ -8,6 +8,7 @@ import {
   startFetchJob,
 } from "@/lib/api/scenes";
 import type { SceneRecord } from "@/lib/api/types";
+import { useEstimatedProgress } from "@/lib/performance/use-estimated-progress";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 function computeBoundedFetchBbox(
@@ -55,6 +56,10 @@ export function SceneRecoveryActions() {
   const [preparing, setPreparing] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState("Preparing scene…");
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const estimate = useEstimatedProgress({
+    active: preparing,
+    estimatedSeconds: phaseLabel.includes("Downloading") ? 45 : 5,
+  });
 
   const readyScene = scenes.find((s) => s.is_prepared);
   const canPrepare = Boolean(selectedScene && !selectedScene.is_prepared);
@@ -151,7 +156,7 @@ export function SceneRecoveryActions() {
             className="rounded-md border border-atlas-primary bg-atlas-primary px-2.5 py-1 text-[11px] font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
           >
             {preparing
-              ? phaseLabel
+              ? `${phaseLabel} (${estimate.formatted})`
               : selectedScene?.status === "discovered"
                 ? "Fetch & Prepare Scene"
                 : "Prepare Scene Now"}

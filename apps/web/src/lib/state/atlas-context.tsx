@@ -66,6 +66,8 @@ export interface PixelCoordinate {
 interface AtlasContextValue {
   regionId: string;
   setRegionId: (id: string) => void;
+  customRegion: RegionOption | null;
+  setCustomRegion: (region: RegionOption | null) => void;
   selectedRegion: RegionOption | null;
   mode: AcquisitionMode;
   setMode: (mode: AcquisitionMode) => void;
@@ -121,6 +123,9 @@ function pointInsideBbox(
 
 export function AtlasProvider({ children }: { children: ReactNode }) {
   const [regionId, setRegionIdState] = useState<string>("");
+  const [customRegion, setCustomRegionState] = useState<RegionOption | null>(
+    null,
+  );
   const [mode, setMode] = useState<AcquisitionMode>("live");
   const [scenes, setScenes] = useState<SceneRecord[]>([]);
   const [loadingScenes, setLoadingScenes] = useState<boolean>(false);
@@ -343,6 +348,13 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
     setSelectedPixel(null);
   }, []);
 
+  const setCustomRegion = useCallback((region: RegionOption | null) => {
+    setCustomRegionState(region);
+    if (region) {
+      setRegionIdState(region.id);
+    }
+  }, []);
+
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -356,14 +368,19 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectedRegion = useMemo(
-    () => REGION_CONTEXT_OPTIONS.find((item) => item.id === regionId) ?? null,
-    [regionId],
+    () =>
+      customRegion && customRegion.id === regionId
+        ? customRegion
+        : (REGION_CONTEXT_OPTIONS.find((item) => item.id === regionId) ?? null),
+    [customRegion, regionId],
   );
 
   const value = useMemo<AtlasContextValue>(
     () => ({
       regionId,
       setRegionId,
+      customRegion,
+      setCustomRegion,
       selectedRegion,
       mode,
       setMode,
@@ -399,6 +416,8 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
     [
       regionId,
       setRegionId,
+      customRegion,
+      setCustomRegion,
       selectedRegion,
       mode,
       scenes,

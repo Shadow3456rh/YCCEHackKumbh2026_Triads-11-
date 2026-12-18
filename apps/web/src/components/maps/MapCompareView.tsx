@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import type { SceneTileMetadataResponse, TileLayerType } from "@/lib/api/types";
+import type { SelectedLocationInfo } from "@/lib/geo/location";
 import type { PixelCoordinate } from "@/lib/state/atlas-context";
 import { AtlasMap, type ViewportState } from "./AtlasMap";
 
@@ -18,6 +19,8 @@ interface MapCompareViewProps {
   drawAoiMode?: boolean;
   onToggleDrawAoi?: () => void;
   onAoiDrawn?: (bbox: [number, number, number, number]) => void;
+  onLocationSelect?: (location: SelectedLocationInfo) => void;
+  loadingOverlay?: boolean;
 }
 
 export function MapCompareView({
@@ -31,6 +34,8 @@ export function MapCompareView({
   drawAoiMode = false,
   onToggleDrawAoi,
   onAoiDrawn,
+  onLocationSelect,
+  loadingOverlay = false,
 }: MapCompareViewProps) {
   const [compareMode, setCompareMode] = useState<CompareMode>("single");
   const [swipePct, setSwipePct] = useState<number>(55);
@@ -101,7 +106,9 @@ export function MapCompareView({
           drawAoiMode={drawAoiMode}
           onToggleDrawAoi={onToggleDrawAoi}
           onAoiDrawn={onAoiDrawn}
-          heightClass="h-[360px] sm:h-[420px]"
+          onLocationSelect={onLocationSelect}
+          loadingOverlay={loadingOverlay}
+          heightClass="h-[440px] sm:h-[520px]"
           ariaLabel={`Map showing ${compareLayer} layer`}
         />
       )}
@@ -123,9 +130,11 @@ export function MapCompareView({
               drawAoiMode={drawAoiMode}
               onToggleDrawAoi={onToggleDrawAoi}
               onAoiDrawn={onAoiDrawn}
+              onLocationSelect={onLocationSelect}
+              loadingOverlay={loadingOverlay}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[320px] sm:h-[380px]"
+              heightClass="h-[380px] sm:h-[440px]"
               ariaLabel="Synchronized RGB map view"
             />
           </div>
@@ -144,9 +153,10 @@ export function MapCompareView({
               drawAoiMode={drawAoiMode}
               onToggleDrawAoi={onToggleDrawAoi}
               onAoiDrawn={onAoiDrawn}
+              compact
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[320px] sm:h-[380px]"
+              heightClass="h-[380px] sm:h-[440px]"
               ariaLabel={`Synchronized ${compareLayer} map view`}
             />
           </div>
@@ -154,7 +164,7 @@ export function MapCompareView({
       )}
 
       {compareMode === "swipe" && (
-        <div className="relative h-[360px] w-full overflow-hidden rounded-lg sm:h-[420px]">
+        <div className="relative h-[440px] w-full overflow-hidden rounded-lg sm:h-[520px]">
           <div className="absolute inset-0">
             <AtlasMap
               sceneId={sceneId}
@@ -167,9 +177,11 @@ export function MapCompareView({
               drawAoiMode={drawAoiMode}
               onToggleDrawAoi={onToggleDrawAoi}
               onAoiDrawn={onAoiDrawn}
+              onLocationSelect={onLocationSelect}
+              loadingOverlay={loadingOverlay}
               viewport={sharedViewport}
               onViewportChange={setSharedViewport}
-              heightClass="h-[360px] sm:h-[420px]"
+              heightClass="h-[440px] sm:h-[520px]"
               ariaLabel={`Swipe base ${compareLayer} view`}
             />
           </div>
@@ -185,8 +197,9 @@ export function MapCompareView({
               aoiBbox={aoiBbox}
               selectedPixel={selectedPixel}
               viewport={sharedViewport}
-              heightClass="h-[360px] sm:h-[420px]"
+              heightClass="h-[440px] sm:h-[520px]"
               interactive={false}
+              compact
               ariaLabel="Swipe overlay RGB view"
             />
           </div>

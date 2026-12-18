@@ -11,6 +11,11 @@ from app.science.config import load_science_config
 from app.science.indices import SpectralIndices, aggregate_emit_window
 from app.science.masks import ConfounderMaskResult
 
+try:
+    import spectraearth_rs as _rust_ext
+except ImportError:  # pragma: no cover - optional compiled extension fallback
+    _rust_ext = None
+
 
 @dataclass
 class SeverityResult:
@@ -77,6 +82,7 @@ def compute_severity(
     indices: SpectralIndices,
     sam_angle: np.ndarray,
     mask_result: ConfounderMaskResult,
+    use_rust: bool = True,
 ) -> SeverityResult:
     """Compute stress severity score [0, 1] and categories for eligible pixels."""
     sev_cfg = load_science_config()["severity"]
@@ -86,6 +92,67 @@ def compute_severity(
     cat_names = {int(k): str(v) for k, v in sev_cfg["categories"].items()}
 
     h, w = indices.ndvi.shape
+    if (
+        use_rust
+        and _rust_ext is not None
+        and hasattr(_rust_ext, "compute_severity_f32")
+        and (h * w) >= 64
+    ):
+        targets_arr = np.array(
+            [
+                float(targets["ndvi_healthy"]),
+                float(targets["ndvi_stressed"]),
+                float(targets["ndre_healthy"]),
+                float(targets["ndre_stressed"]),
+                float(targets["ndmi_healthy"]),
+                float(targets["ndmi_stressed"]),
+                float(targets["sam_max_rad"]),
+            ],
+            dtype=np.float64,
+        )
+        weights_arr = np.array(
+            [
+                float(weights["ndvi_deficit"]),
+                float(weights["ndre_deficit"]),
+                float(weights["ndmi_deficit"]),
+                float(weights["sam_norm"]),
+            ],
+            dtype=np.float64,
+        )
+        thresh_arr = np.array(
+            [
+                float(thresholds["healthy_max"]),
+                float(thresholds["mild_max"]),
+                float(thresholds["moderate_max"]),
+            ],
+            dtype=np.float64,
+        )
+        score, cat, ndvi_def, ndre_def, ndmi_def, sam_norm, raw_counts = (
+            _rust_ext.compute_severity_f32(
+                np.ascontiguousarray(indices.ndvi, dtype=np.float32),
+                np.ascontiguousarray(indices.ndre, dtype=np.float32),
+                np.ascontiguousarray(indices.ndmi, dtype=np.float32),
+                np.ascontiguousarray(sam_angle, dtype=np.float32),
+                np.ascontiguousarray(mask_result.eligible_mask, dtype=bool),
+                targets_arr,
+                weights_arr,
+                thresh_arr,
+                max_threads=4,
+            )
+        )
+        counts = {
+            label: int(raw_counts[code]) if 0 <= code < len(raw_counts) else 0
+            for code, label in cat_names.items()
+        }
+        return SeverityResult(
+            score=score,
+            category_code=cat,
+            category_counts=counts,
+            ndvi_deficit=ndvi_def,
+            ndre_deficit=ndre_def,
+            ndmi_deficit=ndmi_def,
+            sam_norm=sam_norm,
+        )
     ndvi_def = _scaled_deficit(
         indices.ndvi,
         healthy=float(targets["ndvi_healthy"]),

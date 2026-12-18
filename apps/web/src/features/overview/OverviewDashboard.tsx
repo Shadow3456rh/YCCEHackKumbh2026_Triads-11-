@@ -15,12 +15,14 @@ import {
   sortScenesForUi,
   TILE_LAYERS,
 } from "@/lib/formatters";
+import { formatCoordinates } from "@/lib/geo/location";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 export function OverviewDashboard() {
   const router = useRouter();
   const {
     selectedRegion,
+    setCustomRegion,
     mode,
     scenes,
     loadingScenes,
@@ -34,6 +36,7 @@ export function OverviewDashboard() {
     selectedPixel,
     setSelectedPixel,
     tileMetadata,
+    loadingTileMetadata,
     tileMetadataError,
     summary,
     loadingSummary,
@@ -89,11 +92,13 @@ export function OverviewDashboard() {
         {
           key: "healthy",
           label: severityLabel("healthy"),
+          hint: "Normal green leaf & moisture signal",
           count: summary.severity_counts.healthy ?? 0,
         },
         {
           key: "mild_stress",
           label: severityLabel("mild_stress"),
+          hint: "Early dip in water or vigor",
           count:
             summary.severity_counts.mild ??
             summary.severity_counts.mild_stress ??
@@ -102,6 +107,7 @@ export function OverviewDashboard() {
         {
           key: "moderate_stress",
           label: severityLabel("moderate_stress"),
+          hint: "Clear stress — worth inspecting",
           count:
             summary.severity_counts.moderate ??
             summary.severity_counts.moderate_stress ??
@@ -110,6 +116,7 @@ export function OverviewDashboard() {
         {
           key: "severe_stress",
           label: severityLabel("severe_stress"),
+          hint: "High stress — prioritize field check",
           count:
             summary.severity_counts.severe ??
             summary.severity_counts.severe_stress ??
@@ -118,10 +125,21 @@ export function OverviewDashboard() {
         {
           key: "excluded",
           label: "Excluded Confounders / Cloud",
+          hint: "Clouds, shadows, bare soil, water, or roofs",
           count: summary.excluded_pixels,
         },
       ]
     : [];
+
+  const healthyCount = summary?.severity_counts.healthy ?? 0;
+  const eligibleTotal = summary ? Math.max(1, summary.eligible_pixels) : 1;
+  const healthyCropPct = summary
+    ? Math.min(100, (healthyCount / eligibleTotal) * 100)
+    : null;
+  const stressedCropPct =
+    summary && healthyCropPct !== null
+      ? Math.max(0, 100 - healthyCropPct)
+      : null;
 
   return (
     <div className="space-y-4">
@@ -195,7 +213,7 @@ export function OverviewDashboard() {
               {metric.label}
             </p>
             <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="font-heading text-lg font-semibold text-atlas-text">
+              <span className="font-heading text-xl font-bold tracking-tight text-atlas-text">
                 {loadingSummary && selectedSceneId ? "Computing…" : metric.value}
               </span>
               <span className="tabular-mono text-xs text-atlas-muted">
@@ -249,6 +267,16 @@ export function OverviewDashboard() {
             </div>
           </div>
 
+          {loadingSummary && selectedSceneId ? (
+            <StatusBanner
+              tone="accent"
+              loading
+              estimatedSeconds={3}
+              title="Computing regional summary"
+              detail="Running Rust/Python spectral indices and severity statistics."
+            />
+          ) : null}
+
           {tileMetadataError && selectedSceneId ? (
             <StatusBanner
               title="Scene tiles unavailable"
@@ -264,11 +292,21 @@ export function OverviewDashboard() {
             footprintGeojson={selectedScene?.footprint_geojson ?? null}
             aoiBbox={selectedRegion?.bbox ?? null}
             selectedPixel={selectedPixel}
+            loadingOverlay={loadingTileMetadata || loadingSummary}
             onPixelClick={(lon, lat) => {
               setSelectedPixel({ lon, lat });
               router.push("/microscope");
             }}
-            heightClass="h-[340px] sm:h-[400px]"
+            onLocationSelect={(loc) => {
+              setCustomRegion({
+                id: "custom-location-aoi",
+                label: loc.label,
+                stateName: loc.stateName,
+                bboxLabel: `${formatCoordinates(loc.bbox[0], loc.bbox[1], 2)} – ${formatCoordinates(loc.bbox[2], loc.bbox[3], 2)}`,
+                bbox: loc.bbox,
+              });
+            }}
+            heightClass="h-[440px] sm:h-[520px]"
             ariaLabel="Overview agricultural health map"
           />
 
@@ -319,7 +357,28 @@ export function OverviewDashboard() {
             </div>
 
             {summary ? (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
+                {healthyCropPct !== null && stressedCropPct !== null && (
+                  <div className="space-y-2 rounded-lg border border-atlas-border bg-atlas-bg/60 p-3 text-xs">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-atlas-text">
+                        Eligible Crop Health
+                      </span>
+                      <span className="tabular-mono font-bold text-atlas-text">
+                        {healthyCropPct.toFixed(0)}% Healthy ·{" "}
+                        {stressedCropPct.toFixed(0)}% Stressed
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-atlas-muted">
+                      {stressedCropPct < 20
+                        ? "Most active cropland in this scene looks healthy."
+                        : stressedCropPct < 45
+                          ? "Localized mild-to-moderate crop stress patches detected; click orange/red areas on the map to inspect."
+                          : "Widespread crop stress signals detected across eligible fields; inspect high-severity patches in Spectral Microscope."}
+                    </p>
+                  </div>
+                )}
+
                 {severityRows.map((row) => {
                   const pct =
                     summary.total_pixels > 0
@@ -327,7 +386,7 @@ export function OverviewDashboard() {
                       : 0;
                   return (
                     <div key={row.key} className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-atlas-text">
                           {row.label}
                         </span>
@@ -345,6 +404,7 @@ export function OverviewDashboard() {
                           }}
                         />
                       </div>
+                      <p className="text-[10px] text-atlas-muted">{row.hint}</p>
                     </div>
                   );
                 })}

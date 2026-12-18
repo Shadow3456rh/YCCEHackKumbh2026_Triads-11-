@@ -1,3 +1,16 @@
+FROM python:3.11-slim AS rust-builder
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl build-essential pkg-config ca-certificates && \
+    rm -rf /var/lib/apt/lists/* && \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal && \
+    pip install --no-cache-dir maturin
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+WORKDIR /build/spectral-rs
+COPY engines/spectral-rs /build/spectral-rs
+RUN maturin build --release --out /wheels
+
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -17,6 +30,13 @@ COPY services/api/app /app/services/api/app
 
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir .
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libexpat1 && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=rust-builder /wheels /tmp/wheels
+RUN pip install --no-cache-dir --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels
 
 EXPOSE 8000
 
