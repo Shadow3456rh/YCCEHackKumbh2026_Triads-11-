@@ -5,11 +5,17 @@
 :root {
   --atlas-background: #F1F4F8;
   --atlas-surface: #FFFFFF;
-  --atlas-border: #DCE3EB;
+  --atlas-border: #D5E2F4;
   --atlas-primary: #2457D6;
   --atlas-text: #142033;
-  --atlas-muted: #526174;
-  --atlas-radius: 10px;
+  --atlas-muted: #4E607A;
+  --atlas-sky-tint: #F4F8FF;
+  --atlas-sky-soft: #E8F1FF;
+  --atlas-space-deep: #0B1730;
+  --atlas-space-mid: #122448;
+  --atlas-space-border: #1E3A6E;
+  --atlas-space-glow: #38BDF8;
+  --atlas-radius: 12px;
   --atlas-severity-healthy: #2E7D32;
   --atlas-severity-mild: #D6A600;
   --atlas-severity-moderate: #DD751E;
@@ -18,6 +24,15 @@
   --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-geist-sans), "Geist Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer components {
+  .atlas-card {
+    background-color: var(--atlas-surface);
+    border: 1px solid var(--atlas-border);
+    border-radius: var(--atlas-radius);
+    box-shadow: 0 1px 3px rgba(11, 23, 48, 0.05), 0 6px 18px rgba(36, 87, 214, 0.04);
+  }
 }
 
 @layer base {

@@ -31,26 +31,28 @@ function NavIcon({ id }: { id: NavItem["id"] }) {
 
 function OrbitalMark() {
   return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0 text-atlas-primary"
-    >
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
-      <ellipse
-        cx="12"
-        cy="12"
-        rx="10.5"
-        ry="4.2"
-        transform="rotate(-24 12 12)"
-        stroke="currentColor"
-        strokeWidth="1.4"
-      />
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-    </svg>
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid shadow-[0_0_14px_rgba(56,189,248,0.22)]">
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+        className="shrink-0 text-atlas-spaceGlow"
+      >
+        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
+        <ellipse
+          cx="12"
+          cy="12"
+          rx="10.5"
+          ry="4.2"
+          transform="rotate(-24 12 12)"
+          stroke="currentColor"
+          strokeWidth="1.4"
+        />
+        <circle cx="12" cy="12" r="2.3" fill="currentColor" />
+      </svg>
+    </span>
   );
 }
 
@@ -108,11 +110,16 @@ function SidebarContent({
   const latestS2 = s2Scenes[0]?.acquired_at ?? null;
   const latestEmit = emitScenes[0]?.acquired_at ?? null;
 
+  const s2Online = Boolean(health?.reachable);
+  const emitReady =
+    Boolean(health?.reachable) &&
+    (emitSource?.status === "available" || emitScenes.length > 0);
+
   return (
-    <div className="flex h-full flex-col justify-between bg-atlas-surface">
+    <div className="flex h-full flex-col justify-between bg-atlas-spaceDeep bg-[radial-gradient(ellipse_at_top_left,rgba(56,189,248,0.16),transparent_58%)] text-white">
       <div>
         <div
-          className={`flex h-16 items-center border-b border-atlas-border px-3 ${
+          className={`flex h-16 items-center border-b border-atlas-spaceBorder px-3 ${
             collapsed ? "justify-center" : "justify-between"
           }`}
         >
@@ -121,15 +128,15 @@ function SidebarContent({
             onClick={onNavigate}
             aria-label="SpectraEarth Overview"
             title="SpectraEarth"
-            className="flex items-center gap-2.5 rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+            className="flex items-center gap-2.5 rounded-md px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
           >
             <OrbitalMark />
             {!collapsed && (
               <div className="leading-tight">
-                <span className="block font-heading text-sm font-semibold tracking-tight text-atlas-text">
+                <span className="block font-heading text-sm font-semibold tracking-tight text-white">
                   SpectraEarth
                 </span>
-                <span className="block font-mono text-[10px] uppercase tracking-wider text-atlas-muted">
+                <span className="block font-mono text-[10px] uppercase tracking-wider text-sky-300/80">
                   SDG-01 Atlas
                 </span>
               </div>
@@ -141,7 +148,7 @@ function SidebarContent({
               type="button"
               onClick={onNavigate}
               aria-label="Close navigation menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-spaceBorder text-slate-300 transition-colors hover:bg-atlas-spaceMid hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -153,7 +160,7 @@ function SidebarContent({
                 aria-expanded={true}
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-spaceBorder text-slate-300 transition-colors hover:bg-atlas-spaceMid hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
               >
                 <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -162,14 +169,14 @@ function SidebarContent({
         </div>
 
         {!mobileCloseButton && collapsed && (
-          <div className="flex justify-center border-b border-atlas-border py-2">
+          <div className="flex justify-center border-b border-atlas-spaceBorder py-2">
             <button
               type="button"
               onClick={toggleSidebar}
               aria-expanded={false}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-border text-atlas-muted transition-colors hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-atlas-spaceBorder text-slate-300 transition-colors hover:bg-atlas-spaceMid hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
             >
               <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -191,15 +198,17 @@ function SidebarContent({
                 aria-current={isActive ? "page" : undefined}
                 aria-label={item.label}
                 title={collapsed ? item.label : undefined}
-                className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
+                className={`flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow ${
                   collapsed ? "justify-center" : ""
                 } ${
                   isActive
-                    ? "border border-atlas-primary/25 bg-atlas-primary/10 text-atlas-primary"
-                    : "border border-transparent text-atlas-muted hover:bg-atlas-bg hover:text-atlas-text"
+                    ? "border border-atlas-spaceGlow/40 bg-atlas-spaceMid text-white shadow-[0_0_0_1px_rgba(56,189,248,0.18)]"
+                    : "border border-transparent text-slate-300 hover:bg-white/5 hover:text-white"
                 }`}
               >
-                <NavIcon id={item.id} />
+                <span className={isActive ? "text-atlas-spaceGlow" : "text-slate-400"}>
+                  <NavIcon id={item.id} />
+                </span>
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
@@ -207,7 +216,7 @@ function SidebarContent({
         </nav>
       </div>
 
-      <div className="border-t border-atlas-border p-3">
+      <div className="border-t border-atlas-spaceBorder p-3">
         {collapsed ? (
           <div className="flex justify-center">
             <button
@@ -215,29 +224,35 @@ function SidebarContent({
               onClick={toggleSidebar}
               aria-label="Satellite sources: Sentinel-2 L2A and NASA EMIT L2A. Expand sidebar for details."
               title="Satellite sources: Sentinel-2 L2A & NASA EMIT L2A"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-atlas-border text-atlas-muted hover:bg-atlas-bg hover:text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-atlas-spaceBorder bg-atlas-spaceMid text-atlas-spaceGlow hover:bg-atlas-spaceMid/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow"
             >
               <Satellite className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ) : (
           <section aria-label="Satellite sources" className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-              <Satellite className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300/80">
+              <Satellite className="h-3.5 w-3.5 text-atlas-spaceGlow" aria-hidden="true" />
               <span>Satellite Sources</span>
             </div>
 
-            <div className="space-y-2 rounded-lg border border-atlas-border bg-atlas-bg/60 p-2.5 text-xs">
+            <div className="space-y-2 rounded-xl border border-atlas-spaceBorder bg-atlas-spaceMid/90 p-2.5 text-xs">
               <div>
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-medium text-atlas-text">
+                  <span className="flex items-center gap-1.5 font-medium text-white">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        s2Online ? "bg-atlas-spaceGlow" : "bg-slate-400"
+                      }`}
+                    />
                     Sentinel-2 L2A
                   </span>
-                  <span className="tabular-mono text-[11px] text-atlas-muted">
+                  <span className="tabular-mono text-[11px] text-sky-200/80">
                     10–20 m
                   </span>
                 </div>
-                <p className="tabular-mono mt-0.5 text-[11px] text-atlas-muted">
+                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
                   {formatSensorSummary(
                     s2Scenes.length,
                     latestS2,
@@ -247,16 +262,22 @@ function SidebarContent({
                 </p>
               </div>
 
-              <div className="border-t border-atlas-border pt-2">
+              <div className="border-t border-atlas-spaceBorder pt-2">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-medium text-atlas-text">
+                  <span className="flex items-center gap-1.5 font-medium text-white">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        emitReady ? "bg-atlas-spaceGlow" : "bg-slate-400"
+                      }`}
+                    />
                     NASA EMIT L2A
                   </span>
-                  <span className="tabular-mono text-[11px] text-atlas-muted">
+                  <span className="tabular-mono text-[11px] text-sky-200/80">
                     60 m
                   </span>
                 </div>
-                <p className="tabular-mono mt-0.5 text-[11px] text-atlas-muted">
+                <p className="tabular-mono mt-0.5 text-[11px] text-slate-300">
                   {formatSensorSummary(
                     emitScenes.length,
                     latestEmit,
@@ -291,8 +312,8 @@ export function Sidebar() {
     <>
       <aside
         aria-label="Workspace sidebar"
-        className={`hidden shrink-0 border-r border-atlas-border bg-atlas-surface transition-[width] duration-150 lg:block ${
-          sidebarCollapsed ? "w-16" : "w-[232px]"
+        className={`hidden shrink-0 border-r border-atlas-spaceBorder bg-atlas-spaceDeep transition-[width] duration-150 lg:block ${
+          sidebarCollapsed ? "w-16" : "w-[238px]"
         }`}
       >
         <div className="sticky top-0 h-screen">
@@ -311,7 +332,7 @@ export function Sidebar() {
             className="fixed inset-0 bg-atlas-text/25"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative z-10 h-full w-64 max-w-[85vw] border-r border-atlas-border bg-atlas-surface shadow-sm">
+          <aside className="relative z-10 h-full w-64 max-w-[85vw] border-r border-atlas-spaceBorder bg-atlas-spaceDeep shadow-lg">
             <SidebarContent
               collapsed={false}
               mobileCloseButton

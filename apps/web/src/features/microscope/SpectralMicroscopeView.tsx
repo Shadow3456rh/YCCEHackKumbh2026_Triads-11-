@@ -26,6 +26,7 @@ import {
 } from "@/lib/performance/pixel-timing";
 import { formatCoordinates, type SelectedLocationInfo } from "@/lib/geo/location";
 import {
+  formatExclusionLabel,
   interpretIndex,
   interpretSeverity,
 } from "@/lib/science/plain-language";
@@ -255,7 +256,7 @@ export function SpectralMicroscopeView() {
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <section
             aria-label="Interactive pixel selection map"
-            className="space-y-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4"
+            className="atlas-card space-y-3 p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -263,15 +264,15 @@ export function SpectralMicroscopeView() {
                   htmlFor="microscope-scene-select"
                   className="text-xs font-medium text-atlas-muted"
                 >
-                  Scene:
+                  Satellite Image
                 </label>
                 <select
                   id="microscope-scene-select"
                   value={selectedSceneId ?? ""}
                   onChange={(e) => selectScene(e.target.value || null)}
-                  className="h-8 max-w-[280px] rounded-md border border-atlas-border bg-atlas-bg px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+                  className="h-8 max-w-[280px] rounded-md border border-atlas-border bg-atlas-skyTint px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
                 >
-                  <option value="">Select a prepared scene</option>
+                  <option value="">Select a ready image</option>
                   {sortedScenes.map((scene) => (
                     <option key={scene.scene_id} value={scene.scene_id}>
                       {formatSceneOptionLabel(scene)}
@@ -283,7 +284,7 @@ export function SpectralMicroscopeView() {
               <div
                 role="group"
                 aria-label="Microscope map layer"
-                className="inline-flex rounded-lg border border-atlas-border bg-atlas-bg p-0.5 text-xs"
+                className="inline-flex rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
               >
                 {TILE_LAYERS.map((layer) => {
                   const active = activeLayer === layer.id;
@@ -295,7 +296,7 @@ export function SpectralMicroscopeView() {
                       onClick={() => setActiveLayer(layer.id)}
                       className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                         active
-                          ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                          ? "bg-atlas-primary text-white shadow-sm"
                           : "text-atlas-muted hover:text-atlas-text"
                       }`}
                     >
@@ -308,7 +309,7 @@ export function SpectralMicroscopeView() {
 
             {tileMetadataError && selectedSceneId && (
               <StatusBanner
-                title="Scene not prepared"
+                title="Image not ready"
                 detail={tileMetadataError}
                 action={<SceneRecoveryActions />}
               />
@@ -381,20 +382,20 @@ export function SpectralMicroscopeView() {
             <MapLegend layer={activeLayer} metadata={tileMetadata} />
           </section>
 
-          {/* Compact collapsible Temporal observations panel below map */}
+          {/* Compact collapsible Change Over Time panel below map */}
           <section
-            aria-label="Temporal observations timeline"
-            className="rounded-atlas border border-atlas-border bg-atlas-surface p-4"
+            aria-label="Change over time timeline"
+            className="atlas-card p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="font-heading text-sm font-semibold text-atlas-text">
-                  Past Dates at This Spot
+                  Change Over Time
                 </h2>
                 <span className="tabular-mono text-xs text-atlas-muted">
                   {pixelData
                     ? `${pixelData.temporal_observations.length} date(s)`
-                    : "Click a pixel"}
+                    : "Click any spot"}
                 </span>
               </div>
               {pixelData && pixelData.temporal_observations.length > 0 && (
@@ -417,12 +418,24 @@ export function SpectralMicroscopeView() {
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-atlas-border text-[11px] uppercase tracking-wider text-atlas-muted">
-                      <th className="py-2 pr-3">Acquired (UTC)</th>
-                      <th className="py-2 pr-3">Quality</th>
-                      <th className="py-2 pr-3">NDVI</th>
-                      <th className="py-2 pr-3">NDRE</th>
-                      <th className="py-2 pr-3">NDMI</th>
-                      <th className="py-2 pr-3">Severity</th>
+                      <th className="py-2 pr-3" title="Image acquisition date (UTC)">
+                        Date
+                      </th>
+                      <th className="py-2 pr-3" title="Clear crop check or skip reason">
+                        Status
+                      </th>
+                      <th className="py-2 pr-3" title="NDVI — Crop Greenness">
+                        Crop Greenness
+                      </th>
+                      <th className="py-2 pr-3" title="NDRE — Leaf Health">
+                        Leaf Health
+                      </th>
+                      <th className="py-2 pr-3" title="NDMI — Crop Moisture">
+                        Crop Moisture
+                      </th>
+                      <th className="py-2 pr-3" title="0 to 100 crop stress score">
+                        Stress Score
+                      </th>
                       <th className="py-2">Action</th>
                     </tr>
                   </thead>
@@ -433,7 +446,7 @@ export function SpectralMicroscopeView() {
                         <tr
                           key={obs.scene_id}
                           className={`border-b border-atlas-border/60 ${
-                            activeObs ? "bg-atlas-primary/5" : ""
+                            activeObs ? "bg-atlas-skySoft/60" : ""
                           }`}
                         >
                           <td className="tabular-mono py-2 pr-3 font-medium text-atlas-text">
@@ -441,8 +454,10 @@ export function SpectralMicroscopeView() {
                           </td>
                           <td className="py-2 pr-3 text-atlas-muted">
                             {obs.valid_observation
-                              ? "Valid"
-                              : obs.rejection_reasons.join(", ") || "Masked"}
+                              ? "Clear"
+                              : obs.rejection_reasons
+                                  .map(formatExclusionLabel)
+                                  .join(", ") || "Skipped"}
                           </td>
                           <td className="tabular-mono py-2 pr-3 text-atlas-text">
                             {formatMetric(obs.ndvi)}
@@ -455,7 +470,7 @@ export function SpectralMicroscopeView() {
                           </td>
                           <td className="tabular-mono py-2 pr-3 text-atlas-text">
                             {obs.severity_0_100 !== null
-                              ? `${obs.severity_0_100.toFixed(1)}/100`
+                              ? `${obs.severity_0_100.toFixed(0)} / 100`
                               : "—"}
                           </td>
                           <td className="py-2">
@@ -477,8 +492,8 @@ export function SpectralMicroscopeView() {
             ) : (
               <p className="mt-1.5 text-xs text-atlas-muted">
                 {pixelData
-                  ? `${pixelData.temporal_observations.length} date recorded at this pixel — click Show Table to view details.`
-                  : "Click any pixel on the map to view multi-date readings."}
+                  ? `${pixelData.temporal_observations.length} date recorded — click Show Table to view.`
+                  : "Click any spot on the map to see past dates."}
               </p>
             )}
           </section>
@@ -487,7 +502,7 @@ export function SpectralMicroscopeView() {
         {/* Right 380–440 px spectral inspector */}
         <aside
           aria-label="Spectral inspector panel"
-          className="w-full shrink-0 space-y-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:w-[420px]"
+          className="atlas-card w-full shrink-0 space-y-3 p-4 xl:w-[420px]"
         >
           <div className="border-b border-atlas-border pb-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -517,14 +532,14 @@ export function SpectralMicroscopeView() {
               tone="accent"
               loading
               estimatedSeconds={0.5}
-              title="Loading spectrum"
-              detail="Reading local reflectance cube."
+              title="Loading spot"
+              detail="Reading local satellite data."
             />
           )}
 
           {pixelError && (
             <StatusBanner
-              title="Pixel query failed"
+              title="Could not check spot"
               detail={pixelError}
               action={<SceneRecoveryActions />}
             />
@@ -536,9 +551,22 @@ export function SpectralMicroscopeView() {
               title={`Pixel ${pixelData.analysis_status.replaceAll("_", " ")}`}
               detail={
                 pixelData.rejection_reasons.length > 0
-                  ? `Masked: ${pixelData.rejection_reasons.join(", ")}. Raw spectrum shown below.`
-                  : pixelData.quality_label ??
-                    "Outside scene bounds or masked observation."
+                  ? `Skipped: ${pixelData.rejection_reasons.map(formatExclusionLabel).join(", ")}. Raw light curve shown below.`
+                  : "Outside image area or skipped surface."
+              }
+              action={
+                (pixelData.rejection_reasons.length > 0 ||
+                  pixelData.quality_label) && (
+                  <details className="text-[11px] text-atlas-muted">
+                    <summary className="cursor-pointer font-medium text-atlas-primary">
+                      Technical details
+                    </summary>
+                    <p className="tabular-mono mt-1">
+                      {pixelData.rejection_reasons.join(", ")}
+                      {pixelData.quality_label ? ` · ${pixelData.quality_label}` : ""}
+                    </p>
+                  </details>
+                )
               }
             />
           )}
@@ -552,7 +580,7 @@ export function SpectralMicroscopeView() {
           />
 
           {/* Prominent Current Crop Health Score & Status Card */}
-          <div className="space-y-3 rounded-lg border border-atlas-border bg-atlas-surface p-3.5 text-xs shadow-sm">
+          <div className="space-y-3 rounded-lg border border-atlas-border bg-atlas-skyTint/70 p-3.5 text-xs shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-wider text-atlas-muted">
@@ -640,25 +668,43 @@ export function SpectralMicroscopeView() {
           <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
             {(
               [
-                { key: "ndvi", label: "NDVI", value: pixelData?.indices.ndvi },
-                { key: "ndre", label: "NDRE", value: pixelData?.indices.ndre },
-                { key: "ndmi", label: "NDMI", value: pixelData?.indices.ndmi },
-                { key: "sam_angle", label: "SAM", value: pixelData?.indices.sam_angle },
+                {
+                  key: "ndvi",
+                  abbr: "NDVI",
+                  tooltip: "Normalized Difference Vegetation Index (NDVI)",
+                  value: pixelData?.indices.ndvi,
+                },
+                {
+                  key: "ndre",
+                  abbr: "NDRE",
+                  tooltip: "Normalized Difference Red Edge (NDRE)",
+                  value: pixelData?.indices.ndre,
+                },
+                {
+                  key: "ndmi",
+                  abbr: "NDMI",
+                  tooltip: "Normalized Difference Moisture Index (NDMI)",
+                  value: pixelData?.indices.ndmi,
+                },
+                {
+                  key: "sam_angle",
+                  abbr: "SAM (rad)",
+                  tooltip: "Spectral Angle Mapper (SAM) distance in radians",
+                  value: pixelData?.indices.sam_angle,
+                },
               ] as const
             ).map((item) => {
               const interp = interpretIndex(item.key, item.value);
               return (
                 <div
-                  key={item.label}
+                  key={item.key}
+                  title={item.tooltip}
                   className="flex flex-col justify-between gap-1.5 rounded-lg border border-atlas-border bg-atlas-bg/50 p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-semibold text-atlas-text">
-                        {interp.plainTitle}
-                      </p>
-                      <p className="text-[10px] text-atlas-muted">{item.label}</p>
-                    </div>
+                    <p className="text-[11px] font-semibold text-atlas-text">
+                      {interp.plainTitle}
+                    </p>
                     <span className="rounded border border-atlas-border bg-atlas-surface px-1.5 py-0.5 text-[10px] font-medium text-atlas-primary">
                       {interp.statusText}
                     </span>
@@ -688,6 +734,18 @@ export function SpectralMicroscopeView() {
             })}
           </div>
 
+          <details className="rounded-lg border border-atlas-border bg-atlas-skyTint/50 px-3 py-2 text-[11px] text-atlas-muted">
+            <summary className="cursor-pointer font-medium text-atlas-primary">
+              Scientific details
+            </summary>
+            <div className="mt-1.5 space-y-1">
+              <p>Crop Greenness = NDVI · Leaf Health = NDRE · Crop Moisture = NDMI · Spectral Match = SAM Angle</p>
+              {pixelData?.severity.uncertainty_note && (
+                <p>{pixelData.severity.uncertainty_note}</p>
+              )}
+            </div>
+          </details>
+
           {/* Neutral Operational Performance Readout */}
           <div
             data-testid="pixel-timing-readout"
@@ -695,14 +753,14 @@ export function SpectralMicroscopeView() {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-atlas-text">
-                Response Speed
+                Load Speed
               </span>
               <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] font-medium text-atlas-primary">
                 {lastTiming
                   ? lastTiming.totalClickToCurveMs < 500
-                    ? "Fast · under 0.5s"
-                    : "Over 0.5s"
-                  : "Under 0.5s target"}
+                    ? "Fast"
+                    : "Slow"
+                  : "Under 0.5s"}
               </span>
             </div>
 
@@ -735,7 +793,7 @@ export function SpectralMicroscopeView() {
               </>
             ) : (
               <span>
-                Tracks how fast the crop chart loads when you click the map.
+                Measures how quickly the chart updates on map clicks.
               </span>
             )}
           </div>

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import type { SceneTileMetadataResponse, TileLayerType } from "@/lib/api/types";
+import { TILE_LAYERS } from "@/lib/formatters";
 import type { SelectedLocationInfo } from "@/lib/geo/location";
 import type { PixelCoordinate } from "@/lib/state/atlas-context";
 import { AtlasMap, type ViewportState } from "./AtlasMap";
@@ -43,6 +44,10 @@ export function MapCompareView({
     null,
   );
 
+  const compareLayerLabel =
+    TILE_LAYERS.find((item) => item.id === compareLayer)?.label ??
+    compareLayer.toUpperCase();
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -53,8 +58,8 @@ export function MapCompareView({
         >
           {(
             [
-              { id: "single", label: "Single Layer" },
-              { id: "swipe", label: "Swipe RGB vs Layer" },
+              { id: "single", label: "Single View" },
+              { id: "swipe", label: "Swipe Compare" },
               { id: "split", label: "Side-by-Side" },
             ] as const
           ).map((opt) => {
@@ -79,13 +84,13 @@ export function MapCompareView({
 
         {compareMode === "swipe" && (
           <label className="flex items-center gap-2 text-xs text-atlas-muted">
-            <span>RGB / {compareLayer.toUpperCase()} split</span>
+            <span>Photo vs Map</span>
             <input
               type="range"
               min={5}
               max={95}
               value={swipePct}
-              aria-label="Swipe split percentage between RGB and computed layer"
+              aria-label="Swipe split percentage between real photo and map layer"
               onChange={(e) => setSwipePct(Number(e.target.value))}
               className="accent-atlas-primary"
             />
@@ -117,7 +122,7 @@ export function MapCompareView({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
             <p className="text-[11px] font-medium text-atlas-muted">
-              Real Photo (RGB)
+              Real Photo
             </p>
             <AtlasMap
               sceneId={sceneId}
@@ -140,7 +145,7 @@ export function MapCompareView({
           </div>
           <div className="space-y-1.5">
             <p className="text-[11px] font-medium text-atlas-muted">
-              Computed {compareLayer.toUpperCase()} Layer
+              {compareLayerLabel}
             </p>
             <AtlasMap
               sceneId={sceneId}
@@ -209,10 +214,10 @@ export function MapCompareView({
             style={{ left: `${swipePct}%` }}
           />
           <span className="pointer-events-none absolute left-3 top-3 rounded bg-atlas-surface/90 px-2 py-0.5 text-[11px] font-medium text-atlas-text">
-            RGB
+            Real Photo
           </span>
           <span className="pointer-events-none absolute right-3 top-3 rounded bg-atlas-surface/90 px-2 py-0.5 text-[11px] font-medium text-atlas-text">
-            {compareLayer.toUpperCase()}
+            {compareLayerLabel}
           </span>
         </div>
       )}

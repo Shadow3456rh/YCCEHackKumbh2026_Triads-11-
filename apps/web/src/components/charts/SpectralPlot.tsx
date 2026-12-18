@@ -222,7 +222,7 @@ export const SpectralPlot = memo(function SpectralPlot({
       >
         <p className="font-medium text-atlas-text">No spot selected</p>
         <p className="mt-1 max-w-sm">
-          Click any field on the map to see its crop light curve.
+          Click any field on the map to view its light curve.
         </p>
       </div>
     );
@@ -364,7 +364,8 @@ export const SpectralPlot = memo(function SpectralPlot({
           fontSize="10"
           className="fill-atlas-muted"
         >
-          Light Wavelength (nm)
+          <title>Light wavelength measured in nanometers (nm)</title>
+          Light Wavelength
         </text>
         <text
           x={14}
@@ -492,7 +493,7 @@ export const SpectralPlot = memo(function SpectralPlot({
           </div>
         ) : (
           <span className="text-atlas-muted">
-            Hover any blue dot to see what that color band shows.
+            Hover any blue dot to see band details.
           </span>
         )}
         <span className="tabular-mono text-atlas-muted">
@@ -507,16 +508,16 @@ export const SpectralPlot = memo(function SpectralPlot({
             Quick Guide: Reading the Plant Light Curve
           </p>
           <p>
-            <strong className="text-atlas-text">1. Left Side Low:</strong>{" "}
-            Healthy green leaves absorb visible red light to grow, so the blue line stays low.
+            <strong className="text-atlas-text">1. Left Side:</strong>{" "}
+            Healthy green leaves absorb red light, keeping the blue line low.
           </p>
           <p>
-            <strong className="text-atlas-text">2. Sharp Middle Rise:</strong>{" "}
-            Healthy leaves bounce invisible leaf-health light strongly upward. A smaller jump means weaker growth.
+            <strong className="text-atlas-text">2. Middle Jump:</strong>{" "}
+            Healthy leaves reflect leaf-health light strongly upward; a flat jump signals early stress.
           </p>
           <p>
-            <strong className="text-atlas-text">3. Right Side Dip:</strong>{" "}
-            Water inside leaves absorbs light on the right. If the blue line rises above the dashed line, crops may be dry.
+            <strong className="text-atlas-text">3. Right Side:</strong>{" "}
+            Moisture absorbs light here (wavelengths in nm). Higher reflectance than the healthy dashed line means drier crops.
           </p>
         </div>
       )}

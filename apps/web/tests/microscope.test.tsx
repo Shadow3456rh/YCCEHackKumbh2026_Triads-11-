@@ -257,7 +257,7 @@ describe("Spectral Microscope Component Behavior", () => {
       </AppShell>,
     );
 
-    const sceneSelect = await screen.findByLabelText("Scene:");
+    const sceneSelect = await screen.findByLabelText("Satellite Image");
     await waitFor(() =>
       expect(sceneSelect.querySelectorAll("option").length).toBeGreaterThan(1),
     );
@@ -405,7 +405,7 @@ describe("Spectral Microscope Component Behavior", () => {
       </AppShell>,
     );
 
-    const sceneSelect = await screen.findByLabelText("Scene:");
+    const sceneSelect = await screen.findByLabelText("Satellite Image");
     await waitFor(() =>
       expect(sceneSelect.querySelectorAll("option").length).toBeGreaterThan(1),
     );

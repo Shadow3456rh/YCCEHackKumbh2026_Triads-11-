@@ -166,13 +166,13 @@ describe("Scientific Atlas Shell", () => {
 
     expect(screen.getAllByText("Not analyzed")).toHaveLength(4);
     expect(
-      screen.getAllByText(/No scene selected/).length,
+      screen.getAllByText(/No image selected/).length,
     ).toBeGreaterThanOrEqual(1);
 
     const regionSelect = screen.getByLabelText("Region or area of interest");
     fireEvent.change(regionSelect, { target: { value: "nagpur-wardha-aoi" } });
     expect(
-      screen.getByText("Nagpur–Wardha Cotton & Citrus Belt (Maharashtra)"),
+      screen.getByText("Nagpur–Wardha Cotton & Citrus Belt, Maharashtra"),
     ).toBeInTheDocument();
 
     const localBtn = screen.getByRole("button", { name: "local" });

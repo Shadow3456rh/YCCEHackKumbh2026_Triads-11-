@@ -54,7 +54,7 @@ export function SceneRecoveryActions() {
     reloadRuntimeSceneData,
   } = useAtlas();
   const [preparing, setPreparing] = useState(false);
-  const [phaseLabel, setPhaseLabel] = useState("Preparing scene…");
+  const [phaseLabel, setPhaseLabel] = useState("Preparing image…");
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const estimate = useEstimatedProgress({
     active: preparing,
@@ -65,7 +65,7 @@ export function SceneRecoveryActions() {
   const canPrepare = Boolean(selectedScene && !selectedScene.is_prepared);
 
   const fetchThenPrepare = async (scene: SceneRecord) => {
-    setPhaseLabel("Downloading bands…");
+    setPhaseLabel("Downloading image…");
     const bbox = computeBoundedFetchBbox(scene.bbox, selectedRegion?.bbox);
     let job = await startFetchJob({
       sensor: scene.sensor,
@@ -94,7 +94,7 @@ export function SceneRecoveryActions() {
     }
 
     const targetSceneId = job.scene_id || scene.scene_id;
-    setPhaseLabel("Normalizing cube…");
+    setPhaseLabel("Building map…");
     await prepareScene(targetSceneId, {});
     await refreshScenes();
     selectScene(targetSceneId);
@@ -115,7 +115,7 @@ export function SceneRecoveryActions() {
       if (needsFetchFirst) {
         await fetchThenPrepare(selectedScene);
       } else {
-        setPhaseLabel("Normalizing cube…");
+        setPhaseLabel("Building map…");
         try {
           await prepareScene(selectedScene.scene_id, {});
           await refreshScenes();
@@ -134,11 +134,9 @@ export function SceneRecoveryActions() {
       }
     } catch (err) {
       setErrMsg(
-        err instanceof ApiError
-          ? `${err.errorCode ?? "PREPARE_ERROR"}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : "Preparation failed",
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not prepare image.",
       );
     } finally {
       setPreparing(false);
@@ -156,10 +154,10 @@ export function SceneRecoveryActions() {
             className="rounded-md border border-atlas-primary bg-atlas-primary px-2.5 py-1 text-[11px] font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
           >
             {preparing
-              ? `${phaseLabel} (${estimate.formatted})`
+              ? `${phaseLabel} · ${estimate.formatted}`
               : selectedScene?.status === "discovered"
-                ? "Fetch & Prepare Scene"
-                : "Prepare Scene Now"}
+                ? "Download & Prepare Image"
+                : "Prepare Image"}
           </button>
         )}
         {readyScene && readyScene.scene_id !== selectedScene?.scene_id && (
@@ -168,7 +166,7 @@ export function SceneRecoveryActions() {
             onClick={() => selectScene(readyScene.scene_id)}
             className="rounded-md border border-atlas-primary bg-atlas-surface px-2.5 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5"
           >
-            Switch to Ready Scene ({readyScene.acquired_at.slice(0, 10)})
+            Use Ready Image · {readyScene.acquired_at.slice(0, 10)}
           </button>
         )}
       </div>

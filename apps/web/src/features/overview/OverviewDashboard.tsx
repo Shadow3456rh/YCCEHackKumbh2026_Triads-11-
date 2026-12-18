@@ -54,8 +54,8 @@ export function OverviewDashboard() {
       value: summary ? summary.analyzed_area_ha.toFixed(1) : "Not analyzed",
       unit: "ha",
       reason: summary
-        ? `${summary.eligible_pixels.toLocaleString()} clear crop spots`
-        : "Choose a ready scene above",
+        ? `${summary.eligible_pixels.toLocaleString()} crop spots`
+        : "Select a ready image",
     },
     {
       id: "stress-area",
@@ -66,7 +66,7 @@ export function OverviewDashboard() {
       unit: "ha",
       reason: summary
         ? "Mild, moderate & high stress"
-        : "Choose a ready scene above",
+        : "Select a ready image",
     },
     {
       id: "severe-area",
@@ -75,7 +75,7 @@ export function OverviewDashboard() {
       unit: "ha",
       reason: summary
         ? "Check these fields first"
-        : "Choose a ready scene above",
+        : "Select a ready image",
     },
     {
       id: "usable-coverage",
@@ -84,11 +84,15 @@ export function OverviewDashboard() {
       unit: "%",
       reason: summary
         ? `${summary.valid_observation_pixels.toLocaleString()} clear · ${summary.excluded_pixels.toLocaleString()} skipped`
-        : "Waiting for satellite scene",
+        : "Waiting for image",
     },
   ];
 
   const sortedScenes = useMemo(() => sortScenesForUi(scenes), [scenes]);
+  const latestReadyScene = useMemo(
+    () => sortedScenes.find((scene) => scene.is_prepared) ?? null,
+    [sortedScenes],
+  );
 
   const severityRows = summary
     ? [
@@ -170,7 +174,7 @@ export function OverviewDashboard() {
       {/* Compact observation strip */}
       <section
         aria-label="Observation context"
-        className="flex flex-wrap items-center justify-between gap-2.5 rounded-atlas border border-atlas-border bg-atlas-surface px-4 py-2.5 text-xs"
+        className="atlas-card flex flex-wrap items-center justify-between gap-2.5 bg-atlas-skyTint/70 px-4 py-2.5 text-xs"
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <div>
@@ -187,15 +191,15 @@ export function OverviewDashboard() {
           </div>
           <div className="flex items-center gap-1.5">
             <label htmlFor="overview-scene-select" className="text-atlas-muted">
-              Scene:
+              Satellite Image:
             </label>
             <select
               id="overview-scene-select"
               value={selectedSceneId ?? ""}
               onChange={(e) => selectScene(e.target.value || null)}
-              className="h-7 max-w-[270px] rounded-md border border-atlas-border bg-atlas-bg px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="h-7 max-w-[270px] rounded-md border border-atlas-border bg-atlas-surface px-2 text-xs text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
             >
-              <option value="">No scene selected</option>
+              <option value="">No image selected</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
                   {formatSceneOptionLabel(scene)}
@@ -204,7 +208,7 @@ export function OverviewDashboard() {
             </select>
           </div>
           <div>
-            <span className="text-atlas-muted">Captured: </span>
+            <span className="text-atlas-muted">Date: </span>
             <span className="tabular-mono text-atlas-text">
               {selectedScene
                 ? `${selectedDate} · ${formatSceneAge(selectedScene.acquired_at)}`
@@ -214,9 +218,40 @@ export function OverviewDashboard() {
         </div>
       </section>
 
+      {!selectedSceneId && latestReadyScene && (
+        <section
+          aria-label="Quick start orbital map"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-atlas border border-atlas-primary/25 bg-[linear-gradient(135deg,#0B1730_0%,#152C5B_100%)] px-4 py-3 text-white shadow-sm"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+              Quick Start
+            </p>
+            <p className="text-xs text-slate-200">
+              Open the latest ready{" "}
+              <span className="font-semibold text-white">
+                {formatSensorName(latestReadyScene.sensor)}
+              </span>{" "}
+              image from{" "}
+              <span className="tabular-mono font-semibold text-sky-200">
+                {latestReadyScene.acquired_at.slice(0, 10)}
+              </span>
+              .
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => selectScene(latestReadyScene.scene_id)}
+            className="inline-flex h-8 shrink-0 items-center rounded-lg bg-atlas-spaceGlow px-3.5 text-xs font-semibold text-atlas-spaceDeep transition-colors hover:bg-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            Open Latest Map
+          </button>
+        </section>
+      )}
+
       {scenesError && (
         <StatusBanner
-          title="Scene registry query unavailable"
+          title="Could not load image list"
           detail={scenesError}
         />
       )}
@@ -229,7 +264,7 @@ export function OverviewDashboard() {
         {metrics.map((metric) => (
           <div
             key={metric.id}
-            className="rounded-atlas border border-atlas-border bg-atlas-surface px-4 py-3"
+            className="atlas-card border-t-2 border-t-atlas-primary/70 px-4 py-3"
           >
             <p className="text-xs font-medium text-atlas-muted">
               {metric.label}
@@ -251,22 +286,22 @@ export function OverviewDashboard() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section
           aria-label="Map workspace"
-          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 lg:col-span-8"
+          className="atlas-card flex flex-col gap-3 p-4 lg:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Field Coverage &amp; Crop Health Map
+                Field Health Map
               </h2>
               <p className="text-xs text-atlas-muted">
-                Click any spot on a ready map to check crop health.
+                Click any spot on a ready map to inspect it.
               </p>
             </div>
 
             <div
               role="group"
               aria-label="Overview map layer"
-              className="inline-flex rounded-lg border border-atlas-border bg-atlas-bg p-0.5 text-xs"
+              className="inline-flex rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
             >
               {TILE_LAYERS.map((layer) => {
                 const active = activeLayer === layer.id;
@@ -278,7 +313,7 @@ export function OverviewDashboard() {
                     onClick={() => setActiveLayer(layer.id)}
                     className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                       active
-                        ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                        ? "bg-atlas-primary text-white shadow-sm"
                         : "text-atlas-muted hover:text-atlas-text"
                     }`}
                   >
@@ -294,14 +329,14 @@ export function OverviewDashboard() {
               tone="accent"
               loading
               estimatedSeconds={3}
-              title="Analyzing field health"
-              detail="Calculating crop stress scores and coverage."
+              title="Checking field health"
+              detail="Calculating crop stress and coverage."
             />
           ) : null}
 
           {tileMetadataError && selectedSceneId ? (
             <StatusBanner
-              title="Scene tiles unavailable"
+              title="Map unavailable"
               detail={tileMetadataError}
               action={<SceneRecoveryActions />}
             />
@@ -327,7 +362,7 @@ export function OverviewDashboard() {
         {/* Merged Right Panel: Field Health Breakdown + Observation Dates */}
         <section
           aria-label="Severity distribution and status"
-          className="flex flex-col justify-between gap-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 lg:col-span-4"
+          className="atlas-card flex flex-col justify-between gap-4 p-4 lg:col-span-4"
         >
           <div className="space-y-3.5">
             <div>
@@ -337,7 +372,7 @@ export function OverviewDashboard() {
               <p className="mt-0.5 text-xs text-atlas-muted">
                 {summary
                   ? `${summary.total_pixels.toLocaleString()} spots checked`
-                  : "Pick a ready date below to see crop health."}
+                  : "Pick a ready image below to see crop health."}
               </p>
             </div>
 
@@ -433,7 +468,7 @@ export function OverviewDashboard() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-xs font-semibold text-atlas-text">
-                    Available Dates
+                    Available Images
                   </h3>
                   <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
                     {scenes.length}
@@ -448,7 +483,7 @@ export function OverviewDashboard() {
               </div>
               {sortedScenes.length === 0 ? (
                 <p className="text-xs text-atlas-muted">
-                  No scenes downloaded yet. Open Data Explorer to find or add one.
+                  No images saved yet. Open Data Explorer to find or add one.
                 </p>
               ) : (
                 <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
@@ -462,8 +497,8 @@ export function OverviewDashboard() {
                         aria-pressed={active}
                         className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                           active
-                            ? "border-atlas-primary bg-atlas-primary/5"
-                            : "border-atlas-border bg-atlas-bg/50 hover:border-atlas-primary/50"
+                            ? "border-atlas-primary bg-atlas-skySoft"
+                            : "border-atlas-border bg-atlas-skyTint/60 hover:border-atlas-primary/50 hover:bg-atlas-skySoft/60"
                         }`}
                       >
                         <div>
@@ -499,7 +534,7 @@ export function OverviewDashboard() {
               href="/microscope"
               className="font-medium text-atlas-primary hover:underline"
             >
-              Inspect Pixel Graph →
+              Open Spectral Microscope →
             </Link>
             <Link
               href="/reports"

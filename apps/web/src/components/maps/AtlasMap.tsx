@@ -1378,11 +1378,11 @@ export const AtlasMap = memo(function AtlasMap({
     >
       {/* Top Toolbar OUTSIDE map canvas */}
       {interactive && (
-        <div className="flex flex-col gap-1.5 border-b border-atlas-border bg-atlas-surface px-3 py-2">
+        <div className="flex flex-col gap-1.5 border-b border-atlas-border bg-atlas-skyTint/90 px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <div className="relative">
-                <div className="flex h-8 items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-bg/60 px-2.5 transition-colors focus-within:border-atlas-primary focus-within:bg-atlas-surface focus-within:ring-1 focus-within:ring-atlas-primary">
+                <div className="flex h-8 items-center gap-1.5 rounded-md border border-atlas-border bg-atlas-surface px-2.5 transition-colors focus-within:border-atlas-primary focus-within:ring-1 focus-within:ring-atlas-primary">
                   <Search
                     className="h-3.5 w-3.5 shrink-0 text-atlas-muted"
                     aria-hidden="true"
@@ -1607,12 +1607,12 @@ export const AtlasMap = memo(function AtlasMap({
       </div>
 
       {/* Bottom Map Dock OUTSIDE map canvas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-atlas-border bg-atlas-bg/60 px-3 py-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-atlas-border bg-atlas-skyTint/90 px-3 py-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="group"
             aria-label="Basemap style"
-            className="inline-flex items-center rounded-md border border-atlas-border bg-atlas-surface p-0.5"
+            className="inline-flex items-center rounded-md border border-atlas-border bg-atlas-skySoft p-0.5"
           >
             <Layers
               className="mx-1.5 h-3 w-3 text-atlas-muted"

@@ -39,14 +39,14 @@ export function Header() {
     : null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-atlas-border bg-atlas-surface">
+    <header className="sticky top-0 z-30 border-b border-atlas-border bg-atlas-surface/90 backdrop-blur-md">
       <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-atlas-border bg-atlas-surface text-atlas-text hover:bg-atlas-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary lg:hidden"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-atlas-border bg-atlas-skyTint text-atlas-text hover:bg-atlas-skySoft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary lg:hidden"
           >
             <Menu className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -70,7 +70,7 @@ export function Header() {
               id="atlas-region-select"
               value={regionId}
               onChange={(e) => setRegionId(e.target.value)}
-              className="h-8 max-w-[210px] rounded-lg border border-atlas-border bg-atlas-surface px-2.5 text-xs font-medium text-atlas-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
+              className="h-8 max-w-[215px] rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary"
             >
               <option value="">Select a region</option>
               {REGION_CONTEXT_OPTIONS.map((option) => (
@@ -87,19 +87,24 @@ export function Header() {
           <div
             role="group"
             aria-label="Acquisition mode"
-            className="inline-flex h-8 rounded-lg border border-atlas-border bg-atlas-bg p-0.5 text-xs"
+            className="inline-flex h-8 rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
           >
             {(["live", "local"] as AcquisitionMode[]).map((item) => {
               const active = mode === item;
+              const modeHint =
+                item === "live"
+                  ? "Search online satellite catalogs"
+                  : "Add offline image files from this computer";
               return (
                 <button
                   key={item}
                   type="button"
                   onClick={() => setMode(item)}
                   aria-pressed={active}
+                  title={modeHint}
                   className={`rounded-md px-2.5 font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                     active
-                      ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                      ? "bg-atlas-primary text-white shadow-sm"
                       : "text-atlas-muted hover:text-atlas-text"
                   }`}
                 >
@@ -110,17 +115,17 @@ export function Header() {
           </div>
 
           <div
-            className="hidden items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-bg px-2.5 py-1 text-xs md:inline-flex"
+            className="hidden items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 py-1 text-xs md:inline-flex"
             aria-label="Selected observation context"
           >
             {sensorLabel && (
-              <span className="tabular-mono rounded bg-atlas-surface px-1.5 py-0.5 text-[11px] font-medium text-atlas-primary">
+              <span className="tabular-mono rounded bg-atlas-skySoft px-1.5 py-0.5 text-[11px] font-semibold text-atlas-primary">
                 {sensorLabel}
               </span>
             )}
-            <span className="text-atlas-muted">Obs:</span>
+            <span className="text-atlas-muted">Date:</span>
             <span className="tabular-mono text-atlas-text">
-              {selectedDate ?? "No scene selected"}
+              {selectedDate ?? "No image selected"}
             </span>
           </div>
 
@@ -129,7 +134,7 @@ export function Header() {
             onClick={() => void refreshAll()}
             disabled={checkingHealth}
             aria-label="Refresh backend status and scene catalog"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-surface px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 hover:text-atlas-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary disabled:opacity-60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atlas-border bg-atlas-skyTint px-2.5 text-xs font-medium text-atlas-text transition-colors hover:border-atlas-primary/50 hover:bg-atlas-skySoft hover:text-atlas-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary disabled:opacity-60"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 text-atlas-primary ${

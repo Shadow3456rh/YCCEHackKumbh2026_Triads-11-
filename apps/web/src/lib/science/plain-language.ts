@@ -140,9 +140,9 @@ export function interpretIndex(
   if (key === "ndvi") {
     if (!valid) {
       return {
-        plainTitle: "Leaf Greenness",
+        plainTitle: "Crop Greenness",
         statusText: "Unavailable",
-        meaning: "How thick and green the crop cover is.",
+        meaning: "How thick and green the crop is.",
         fillPct: null,
       };
     }
@@ -155,9 +155,9 @@ export function interpretIndex(
             ? "Thin / young crop"
             : "Very low";
     return {
-      plainTitle: "Leaf Greenness",
+      plainTitle: "Crop Greenness",
       statusText,
-      meaning: "How thick and green the crop cover is.",
+      meaning: "How thick and green the crop is.",
       fillPct: Math.round(Math.min(100, Math.max(0, ((value + 0.1) / 1.0) * 100))),
     };
   }
@@ -165,9 +165,9 @@ export function interpretIndex(
   if (key === "ndre") {
     if (!valid) {
       return {
-        plainTitle: "Leaf Strength",
+        plainTitle: "Leaf Health",
         statusText: "Unavailable",
-        meaning: "Spots early crop weakness before leaves turn yellow.",
+        meaning: "Spots early leaf stress before yellowing.",
         fillPct: null,
       };
     }
@@ -178,9 +178,9 @@ export function interpretIndex(
           ? "Moderate"
           : "Weak signal";
     return {
-      plainTitle: "Leaf Strength",
+      plainTitle: "Leaf Health",
       statusText,
-      meaning: "Spots early crop weakness before leaves turn yellow.",
+      meaning: "Spots early leaf stress before yellowing.",
       fillPct: Math.round(Math.min(100, Math.max(0, ((value + 0.1) / 0.8) * 100))),
     };
   }
@@ -190,7 +190,7 @@ export function interpretIndex(
       return {
         plainTitle: "Crop Moisture",
         statusText: "Unavailable",
-        meaning: "Shows whether leaves have enough water.",
+        meaning: "Shows if leaves have enough water.",
         fillPct: null,
       };
     }
@@ -203,16 +203,16 @@ export function interpretIndex(
     return {
       plainTitle: "Crop Moisture",
       statusText,
-      meaning: "Shows whether leaves have enough water.",
+      meaning: "Shows if leaves have enough water.",
       fillPct: Math.round(Math.min(100, Math.max(0, ((value + 0.3) / 0.9) * 100))),
     };
   }
 
   if (!valid) {
     return {
-      plainTitle: "Healthy Match",
+      plainTitle: "Spectral Match",
       statusText: "Unavailable",
-      meaning: "How closely this spot matches a healthy crop.",
+      meaning: "How closely this spot matches healthy crops.",
       fillPct: null,
     };
   }
@@ -224,9 +224,9 @@ export function interpretIndex(
         ? "Slight change"
         : "Strong change";
   return {
-    plainTitle: "Healthy Match",
+    plainTitle: "Spectral Match",
     statusText,
-    meaning: "How closely this spot matches a healthy crop.",
+    meaning: "How closely this spot matches healthy crops.",
     fillPct: matchPct,
   };
 }

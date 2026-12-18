@@ -58,7 +58,7 @@ export const MapLegend = memo(function MapLegend({
         </ul>
       ) : (
         <p className="mt-1 text-[11px] text-atlas-muted">
-          Choose a ready date above to color-code this map.
+          Pick a ready satellite image to color this map.
         </p>
       )}
     </div>

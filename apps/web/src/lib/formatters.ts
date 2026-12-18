@@ -3,7 +3,7 @@ import type { SceneRecord, SensorType, TileLayerType } from "@/lib/api/types";
 export const TILE_LAYERS: Array<{ id: TileLayerType; label: string }> = [
   { id: "stress", label: "Crop Health" },
   { id: "rgb", label: "Real Photo" },
-  { id: "ndvi", label: "Greenness" },
+  { id: "ndvi", label: "Crop Greenness" },
   { id: "quality", label: "Cloud & Soil" },
 ];
 
@@ -55,24 +55,40 @@ export function formatRegionDisplay(
   if (!state || region.label.toLowerCase().includes(state.toLowerCase())) {
     return region.label;
   }
-  return `${region.label} (${state})`;
+  return `${region.label}, ${state}`;
 }
 
 export function formatIndicatorPlain(indicator: string): string {
   const lower = indicator.toLowerCase();
   if (lower.includes("ndre") || lower.includes("chlorophyll") || lower.includes("red-edge")) {
-    return "Low leaf strength";
+    return "Low leaf health";
   }
   if (lower.includes("ndmi") || lower.includes("moisture") || lower.includes("water")) {
     return "Low crop moisture";
   }
   if (lower.includes("ndvi") || lower.includes("greenness")) {
-    return "Low green cover";
+    return "Low crop greenness";
   }
   if (lower.includes("sam")) {
-    return "Changed crop light pattern";
+    return "Unusual spectral match";
   }
   return indicator.replace(/\s*\([^)]*\)/g, "").trim();
+}
+
+export function formatProviderStatusPlain(status: string): string {
+  switch (status.toLowerCase()) {
+    case "ok":
+      return "Ready";
+    case "empty":
+      return "No images found";
+    case "credentials_missing":
+      return "Login needed";
+    case "unavailable":
+    case "error":
+      return "Unavailable";
+    default:
+      return status.replaceAll("_", " ");
+  }
 }
 
 export function formatSceneShortId(sceneId: string): string {

@@ -24,6 +24,7 @@ import type {
   SensorType,
 } from "@/lib/api/types";
 import {
+  formatProviderStatusPlain,
   formatSceneAge,
   formatSensorName,
   sceneStatusTag,
@@ -354,12 +355,12 @@ export function DataExplorerView() {
         {/* Left acquisition & scene selection panel */}
         <section
           aria-label="Satellite acquisition and local dataset controls"
-          className="space-y-4 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-4"
+          className="atlas-card space-y-4 p-4 xl:col-span-4"
         >
           <div
             role="tablist"
             aria-label="Data acquisition mode"
-            className="grid grid-cols-2 rounded-lg border border-atlas-border bg-atlas-bg p-1 text-xs"
+            className="grid grid-cols-2 rounded-lg border border-atlas-border bg-atlas-skySoft p-1 text-xs"
           >
             <button
               type="button"
@@ -368,7 +369,7 @@ export function DataExplorerView() {
               onClick={() => handleTabChange("live")}
               className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                 tab === "live"
-                  ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                  ? "bg-atlas-primary text-white shadow-sm"
                   : "text-atlas-muted hover:text-atlas-text"
               }`}
             >
@@ -381,7 +382,7 @@ export function DataExplorerView() {
               onClick={() => handleTabChange("local")}
               className={`rounded-md py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                 tab === "local"
-                  ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                  ? "bg-atlas-primary text-white shadow-sm"
                   : "text-atlas-muted hover:text-atlas-text"
               }`}
             >
@@ -394,7 +395,7 @@ export function DataExplorerView() {
               <form onSubmit={(e) => void handleSearch(e)} className="space-y-3 text-xs">
                 <div className="flex items-center justify-between rounded-md border border-atlas-border bg-atlas-bg/50 px-2.5 py-1.5">
                   <span className="text-[11px] text-atlas-muted">
-                    Area:{" "}
+                    Selected Area:{" "}
                     <span className="tabular-mono font-medium text-atlas-text">
                       {minLon}, {minLat} → {maxLon}, {maxLat}
                     </span>
@@ -404,7 +405,7 @@ export function DataExplorerView() {
                     onClick={() => setShowCoords((v) => !v)}
                     className="text-[11px] font-medium text-atlas-primary hover:underline"
                   >
-                    {showCoords ? "Hide Box" : "Edit Box"}
+                    {showCoords ? "Hide Area" : "Edit Area"}
                   </button>
                 </div>
 
@@ -502,9 +503,10 @@ export function DataExplorerView() {
                   <button
                     type="submit"
                     disabled={searching}
+                    title="Search live Sentinel-2 and NASA EMIT satellite catalogs"
                     className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
                   >
-                    {searching ? "Searching…" : "Search Live Catalog"}
+                    {searching ? "Searching…" : "Search Satellites"}
                   </button>
                   <button
                     type="button"
@@ -516,7 +518,7 @@ export function DataExplorerView() {
                         : "border-atlas-border bg-atlas-surface text-atlas-text hover:border-atlas-primary/50"
                     }`}
                   >
-                    {drawAoiMode ? "Cancel Draw AOI" : "Draw AOI on Map"}
+                    {drawAoiMode ? "Stop Drawing" : "Draw Area on Map"}
                   </button>
                   <button
                     type="button"
@@ -534,13 +536,13 @@ export function DataExplorerView() {
                   tone="accent"
                   loading
                   estimatedSeconds={6}
-                  title="Searching satellite catalogs"
-                  detail="Querying Sentinel-2 L2A & NASA EMIT L2A over the selected AOI."
+                  title="Searching satellites"
+                  detail="Checking Sentinel-2 and NASA EMIT for your selected area."
                 />
               )}
 
               {searchError && (
-                <StatusBanner title="Catalog search error" detail={searchError} />
+                <StatusBanner title="Search failed" detail={searchError} />
               )}
 
               {activeJob && (
@@ -551,10 +553,10 @@ export function DataExplorerView() {
                   progress={activeJob.progress_if_known}
                   title={
                     activeJob.state === "ready"
-                      ? "Satellite data ready"
+                      ? "Satellite image ready"
                       : activeJob.state === "error"
                         ? "Download failed"
-                        : "Downloading satellite data"
+                        : "Downloading satellite image"
                   }
                   detail={activeJob.message}
                 />
@@ -563,7 +565,7 @@ export function DataExplorerView() {
               {providerStatuses.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-                    Provider Responses
+                    Satellite Status
                   </p>
                   <ul className="space-y-1.5 text-xs">
                     {providerStatuses.map((ps) => (
@@ -575,8 +577,8 @@ export function DataExplorerView() {
                           <span className="font-medium text-atlas-text">
                             {formatSensorName(ps.sensor)}
                           </span>
-                          <span className="tabular-mono text-[11px] text-atlas-muted">
-                            {ps.status}
+                          <span className="tabular-mono text-[11px] text-atlas-primary">
+                            {formatProviderStatusPlain(ps.status)}
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-atlas-muted">
@@ -592,7 +594,7 @@ export function DataExplorerView() {
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-atlas-muted">
-                      Available Scenes
+                      Available Images
                     </p>
                     <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
                       {discoveredItems.length}
@@ -623,8 +625,8 @@ export function DataExplorerView() {
                             className="shrink-0 rounded-md border border-atlas-primary px-2.5 py-1 text-[11px] font-medium text-atlas-primary hover:bg-atlas-primary/5 disabled:opacity-50"
                           >
                             {fetchingItemId === item.source_item_id
-                              ? "Fetching & Preparing…"
-                              : "Fetch & Analyze"}
+                              ? "Downloading…"
+                              : "Download & Prepare"}
                           </button>
                         </div>
                       </li>
@@ -638,7 +640,7 @@ export function DataExplorerView() {
               <form onSubmit={(e) => void handleLocalImport(e)} className="space-y-2.5">
                 <label className="block space-y-1">
                   <span className="font-medium text-atlas-text">
-                    Local Path or Manifest JSON
+                    Folder or File Path
                   </span>
                   <input
                     type="text"
@@ -669,7 +671,7 @@ export function DataExplorerView() {
                   disabled={importing}
                   className="inline-flex items-center justify-center rounded-lg border border-atlas-primary bg-atlas-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-atlas-primary/90 disabled:opacity-60"
                 >
-                  {importing ? "Checking files…" : "Add Local Dataset"}
+                  {importing ? "Checking files…" : "Add Local Image"}
                 </button>
               </form>
 
@@ -679,7 +681,7 @@ export function DataExplorerView() {
               >
                 <label className="block space-y-1">
                   <span className="font-medium text-atlas-text">
-                    Upload Satellite Files
+                    Upload Image Files
                   </span>
                   <input
                     type="file"
@@ -696,7 +698,7 @@ export function DataExplorerView() {
                     disabled={importing}
                     className="rounded-lg border border-atlas-border bg-atlas-surface px-3 py-1.5 text-xs font-medium text-atlas-text hover:border-atlas-primary/50"
                   >
-                    Upload &amp; Check Files
+                    Upload &amp; Add
                   </button>
                 )}
               </form>
@@ -706,12 +708,12 @@ export function DataExplorerView() {
                   tone="accent"
                   loading
                   estimatedSeconds={4}
-                  title="Importing local dataset"
-                  detail="Validating georeferencing, wavelengths, and checksums."
+                  title="Checking local files"
+                  detail="Verifying map alignment and bands."
                 />
               )}
               {importError && (
-                <StatusBanner title="Local dataset validation failed" detail={importError} />
+                <StatusBanner title="Could not add local image" detail={importError} />
               )}
               {importMessage && (
                 <StatusBanner
@@ -720,7 +722,7 @@ export function DataExplorerView() {
                   detail={
                     importWarnings.length > 0
                       ? importWarnings.join(" | ")
-                      : "Provenance and checksums verified in local registry."
+                      : "Verified and saved locally."
                   }
                 />
               )}
@@ -732,7 +734,7 @@ export function DataExplorerView() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <h2 className="font-heading text-sm font-semibold text-atlas-text">
-                  Saved Scenes
+                  Saved Images
                 </h2>
                 <span className="tabular-mono rounded border border-atlas-border bg-atlas-bg px-1.5 py-0.5 text-[10px] text-atlas-muted">
                   {sortedScenes.length}
@@ -752,18 +754,17 @@ export function DataExplorerView() {
                 tone="accent"
                 loading
                 estimatedSeconds={5}
-                title="Normalizing reflectance cube"
-                detail={`Building aligned analysis cube for ${preparingSceneId}.`}
+                title="Preparing satellite image"
+                detail="Getting map ready for your selected area."
               />
             )}
             {prepareError && (
-              <StatusBanner title="Preparation error" detail={prepareError} />
+              <StatusBanner title="Could not prepare image" detail={prepareError} />
             )}
 
             {sortedScenes.length === 0 ? (
               <p className="text-xs text-atlas-muted">
-                No scenes registered yet. Search live catalogs or import a local
-                dataset above.
+                No satellite images yet. Search online or add local files above.
               </p>
             ) : (
               <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
@@ -811,10 +812,10 @@ export function DataExplorerView() {
                             className="rounded-md border border-atlas-border bg-atlas-surface px-2 py-1 text-[11px] font-medium text-atlas-text hover:border-atlas-primary/50 disabled:opacity-60"
                           >
                             {preparingSceneId === scene.scene_id
-                              ? "Normalizing…"
+                              ? "Preparing…"
                               : scene.is_prepared
                                 ? "Re-prepare"
-                                : "Prepare Cube"}
+                                : "Prepare"}
                           </button>
                         )}
                         <button
@@ -839,7 +840,7 @@ export function DataExplorerView() {
                             : scene.status === "fetched_raw" ||
                                 scene.status === "partial_coverage"
                               ? "Prepare & Inspect"
-                              : "Open Scene"}
+                              : "Open Image"}
                         </button>
                       </div>
                     </li>
@@ -853,24 +854,24 @@ export function DataExplorerView() {
         {/* Right dominant map comparison & layer preview */}
         <section
           aria-label="Scene footprint and raster layer explorer"
-          className="flex flex-col gap-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4 xl:col-span-8"
+          className="atlas-card flex flex-col gap-3 p-4 xl:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-atlas-border pb-3">
             <div>
               <h2 className="font-heading text-base font-semibold text-atlas-text">
-                Map Preview &amp; Comparison
+                Map Preview
               </h2>
               <p className="text-xs text-atlas-muted">
                 {selectedScene
                   ? `${formatSensorName(selectedScene.sensor)} · ${selectedScene.acquired_at.slice(0, 10)}`
-                  : "Pick a scene on the left to view crop health and real photos."}
+                  : "Pick a satellite image on the left to view it here."}
               </p>
             </div>
 
             <div
               role="group"
               aria-label="Explorer raster layer"
-              className="inline-flex rounded-lg border border-atlas-border bg-atlas-bg p-0.5 text-xs"
+              className="inline-flex rounded-lg border border-atlas-border bg-atlas-skySoft p-0.5 text-xs"
             >
               {TILE_LAYERS.map((layer) => {
                 const active = activeLayer === layer.id;
@@ -882,7 +883,7 @@ export function DataExplorerView() {
                     onClick={() => setActiveLayer(layer.id)}
                     className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-primary ${
                       active
-                        ? "bg-atlas-surface text-atlas-primary shadow-sm"
+                        ? "bg-atlas-primary text-white shadow-sm"
                         : "text-atlas-muted hover:text-atlas-text"
                     }`}
                   >
@@ -895,7 +896,7 @@ export function DataExplorerView() {
 
           {tileMetadataError && selectedSceneId && (
             <StatusBanner
-              title="Scene not prepared"
+              title="Image not ready"
               detail={tileMetadataError}
               action={<SceneRecoveryActions />}
             />

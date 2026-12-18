@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
-import { ApiError } from "@/lib/api/client";
 import {
   exportDistrictReport,
   generateDistrictReport,
@@ -105,11 +104,9 @@ export function DistrictReportsView() {
         if (!controller.signal.aborted) {
           setReport(null);
           setReportError(
-            err instanceof ApiError
-              ? `${err.errorCode ?? "REPORT_ERROR"}: ${err.message}`
-              : err instanceof Error
-                ? err.message
-                : "Report aggregation failed",
+            err instanceof Error && err.message
+              ? err.message
+              : "Could not build report.",
           );
           setLoadingReport(false);
         }
@@ -136,14 +133,12 @@ export function DistrictReportsView() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      setExportStatus(`Downloaded ${filename} (${blob.size.toLocaleString()} bytes).`);
+      setExportStatus(`Downloaded ${filename}.`);
     } catch (err) {
       setExportError(
-        err instanceof ApiError
-          ? `${err.errorCode ?? "EXPORT_ERROR"}: ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : "Export failed",
+        err instanceof Error && err.message
+          ? err.message
+          : "Export failed.",
       );
     } finally {
       setExportingFormat(null);
@@ -191,7 +186,7 @@ export function DistrictReportsView() {
       {/* Scope & Export Controls */}
       <section
         aria-label="Reporting scope and deterministic exports"
-        className="space-y-3 rounded-atlas border border-atlas-border bg-atlas-surface p-4"
+        className="atlas-card space-y-3 p-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 text-xs">
@@ -227,14 +222,14 @@ export function DistrictReportsView() {
 
         <div className="grid grid-cols-1 gap-2.5 border-t border-atlas-border pt-3 text-xs sm:grid-cols-4">
           <label className="space-y-1">
-            <span className="text-atlas-muted">Satellite Scene</span>
+            <span className="text-atlas-muted">Satellite Image</span>
             <select
               aria-label="Report target scene"
               value={selectedSceneId ?? ""}
               onChange={(e) => selectScene(e.target.value || null)}
               className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
             >
-              <option value="">Choose a ready scene</option>
+              <option value="">Choose a ready image</option>
               {sortedScenes.map((scene) => (
                 <option key={scene.scene_id} value={scene.scene_id}>
                   {formatSceneOptionLabel(scene)}
@@ -253,7 +248,7 @@ export function DistrictReportsView() {
               }
               className="w-full rounded-md border border-atlas-border bg-atlas-bg px-2 py-1.5 text-atlas-text"
             >
-              <option value="user_aoi">Selected Map Area</option>
+              <option value="user_aoi">Selected Area</option>
               <option value="farm_polygon">Farm Boundary</option>
               <option value="verified_district">District Boundary</option>
             </select>
@@ -291,14 +286,14 @@ export function DistrictReportsView() {
           tone="accent"
           loading
           estimatedSeconds={4}
-          title="Computing report"
-          detail="Aggregating area and priority zones."
+          title="Building report"
+          detail="Calculating crop area and top spots."
         />
       )}
 
       {reportError && (
         <StatusBanner
-          title="Report aggregation error"
+          title="Could not build report"
           detail={reportError}
           action={<SceneRecoveryActions />}
         />
@@ -318,7 +313,7 @@ export function DistrictReportsView() {
 
       {report && ab ? (
         <>
-          <section className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
+          <section className="atlas-card bg-atlas-skyTint/60 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-atlas-text">
                 Field Summary
@@ -342,7 +337,7 @@ export function DistrictReportsView() {
             aria-label="Zonal denominators and area reconciliation"
             className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
           >
-            <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
+            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
               <p className="text-atlas-muted">Crop Area Checked</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.analyzed_agricultural_area_ha.toFixed(1)} ha
@@ -352,7 +347,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
+            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
               <p className="text-atlas-muted">Stressed Crop Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.total_potential_stress_area_ha.toFixed(1)} ha
@@ -363,7 +358,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
+            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
               <p className="text-atlas-muted">Clear Sky Land</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.usable_coverage_pct_of_observed.toFixed(1)}% clear
@@ -373,7 +368,7 @@ export function DistrictReportsView() {
               </p>
             </div>
 
-            <div className="rounded-atlas border border-atlas-border bg-atlas-surface p-4 text-xs">
+            <div className="atlas-card border-t-2 border-t-atlas-primary/70 p-4 text-xs">
               <p className="text-atlas-muted">Total Selected Area</p>
               <p className="tabular-mono mt-1.5 font-heading text-lg font-semibold text-atlas-text">
                 {ab.total_region_area_ha.toFixed(1)} ha
@@ -401,26 +396,38 @@ export function DistrictReportsView() {
                 </span>
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Greenness Change</span>
+                <div
+                  title="Mean NDVI change between the earlier and current image"
+                  className="rounded border border-atlas-border bg-atlas-bg/50 p-2"
+                >
+                  <span className="text-atlas-muted">Crop Greenness</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndvi, 4)}
                   </p>
                 </div>
-                <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Leaf Strength Change</span>
+                <div
+                  title="Mean NDRE change between the earlier and current image"
+                  className="rounded border border-atlas-border bg-atlas-bg/50 p-2"
+                >
+                  <span className="text-atlas-muted">Leaf Health</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndre, 4)}
                   </p>
                 </div>
-                <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Moisture Change</span>
+                <div
+                  title="Mean NDMI change between the earlier and current image"
+                  className="rounded border border-atlas-border bg-atlas-bg/50 p-2"
+                >
+                  <span className="text-atlas-muted">Crop Moisture</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(report.temporal_delta.mean_delta_ndmi, 4)}
                   </p>
                 </div>
-                <div className="rounded border border-atlas-border bg-atlas-bg/50 p-2">
-                  <span className="text-atlas-muted">Stress Score Change</span>
+                <div
+                  title="Mean 0 to 100 crop stress score change"
+                  className="rounded border border-atlas-border bg-atlas-bg/50 p-2"
+                >
+                  <span className="text-atlas-muted">Stress Score</span>
                   <p className="tabular-mono mt-0.5 font-semibold text-atlas-text">
                     {formatMetric(
                       report.temporal_delta.mean_delta_severity_0_100,
@@ -594,15 +601,21 @@ export function DistrictReportsView() {
                 Satellite Source
               </h3>
               <p className="text-atlas-muted">
-                {formatSensorName(report.provenance.sensor)} · Captured{" "}
+                {formatSensorName(report.provenance.sensor)} ·{" "}
                 <span className="tabular-mono text-atlas-text">
                   {report.provenance.acquired_at.slice(0, 10)}
                 </span>{" "}
                 · {report.provenance.analysis_resolution_m} m detail
               </p>
-              <p className="tabular-mono text-[11px] text-atlas-muted">
-                {report.provenance.scene_id}
-              </p>
+              <details className="pt-1 text-[11px] text-atlas-muted">
+                <summary className="cursor-pointer font-medium text-atlas-primary">
+                  Technical details
+                </summary>
+                <p className="tabular-mono mt-1 break-all">
+                  {report.provenance.scene_id} · {report.provenance.crs} · Pipeline{" "}
+                  {report.provenance.pipeline_version}
+                </p>
+              </details>
             </div>
 
             <div className="space-y-1.5">
@@ -624,11 +637,10 @@ export function DistrictReportsView() {
         !loadingReport && (
           <section className="rounded-atlas border border-atlas-border bg-atlas-surface p-5 text-xs">
             <p className="font-medium text-atlas-text">
-              No analyzed scene selected
+              No satellite image selected
             </p>
             <p className="mt-1 text-atlas-muted">
-              Select a prepared scene above to view area totals, priority zones,
-              and PDF/CSV/JSON export.
+              Choose a ready image above to view crop totals and download reports.
             </p>
             <Link
               href="/explorer"

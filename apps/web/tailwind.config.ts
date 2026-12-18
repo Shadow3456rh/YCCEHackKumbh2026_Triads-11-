@@ -15,6 +15,12 @@ const config: Config = {
           text: "var(--atlas-text)",
           muted: "var(--atlas-muted)",
           nodata: "var(--atlas-no-data)",
+          skyTint: "var(--atlas-sky-tint)",
+          skySoft: "var(--atlas-sky-soft)",
+          spaceDeep: "var(--atlas-space-deep)",
+          spaceMid: "var(--atlas-space-mid)",
+          spaceBorder: "var(--atlas-space-border)",
+          spaceGlow: "var(--atlas-space-glow)",
         },
         severity: {
           healthy: "var(--atlas-severity-healthy)",
