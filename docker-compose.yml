@@ -17,6 +17,7 @@ services:
     volumes:
       - ./datasets:/data
       - ./configs:/app/configs:ro
+      - ./manifests:/app/manifests:ro
     healthcheck:
       test:
         [

@@ -39,6 +39,7 @@ import {
   getTileMetadata,
   postAnalysisIntelligence,
   postAnalysisSummary,
+  postCompareMl,
 } from "@/lib/api/runtime";
 import {
   getJobStatus,
@@ -48,6 +49,7 @@ import {
   triggerRefresh,
 } from "@/lib/api/scenes";
 import type {
+  CompareMlResponse,
   JobStatus,
   ProviderSearchStatus,
   SceneRecord,
@@ -225,6 +227,8 @@ export function DataExplorerView() {
     useState<boolean>(false);
   const [compareAi, setCompareAi] = useState<CompareSummaryResponse | null>(null);
   const [loadingCompareAi, setLoadingCompareAi] = useState<boolean>(false);
+  const [compareMl, setCompareMl] = useState<CompareMlResponse | null>(null);
+  const [loadingCompareMl, setLoadingCompareMl] = useState<boolean>(false);
 
   // Clear stale search results & comparison slots whenever centralized satellite changes
   useEffect(() => {
@@ -234,6 +238,8 @@ export function DataExplorerView() {
     setActiveJob(null);
     setCompareSlots([null, null]);
     setCompareError(null);
+    setComparedPasses([]);
+    setCompareMl(null);
   }, [selectedSensor]);
 
   const applyBbox = useCallback(
@@ -707,6 +713,18 @@ export function DataExplorerView() {
       setCompareDifferentRegions(isDifferentRegions);
       setActiveJob(null);
       setCompareModalOpen(true);
+
+      // Compute real pure-NumPy ensemble ML comparison score asynchronously
+      setCompareMl(null);
+      setLoadingCompareMl(true);
+      void postCompareMl({
+        scene_ids: results.map((r) => r.scene.scene_id),
+        aoi: isDifferentRegions || !sharedBbox ? null : { bbox: sharedBbox },
+        different_regions: isDifferentRegions,
+      })
+        .then((mlRes) => setCompareMl(mlRes))
+        .catch(() => setCompareMl(null))
+        .finally(() => setLoadingCompareMl(false));
 
       // Fetch simple plain-English AI summary asynchronously while modal is open
       setLoadingCompareAi(true);
@@ -1212,10 +1230,67 @@ export function DataExplorerView() {
                 <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {comparing
-                    ? "Preparing Comparison…"
+                    ? "Preparing Comparison & ML Scores…"
                     : `Compare ${Math.max(2, filledCompareCount)} Passes`}
                 </span>
               </button>
+
+              {comparedPasses.length >= 2 && (compareMl || loadingCompareMl) && (
+                <div className="space-y-2 rounded-2xl border border-atlas-primary/25 bg-white p-3 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-semibold text-atlas-text">
+                      Latest ML Comparison Result
+                    </span>
+                    {compareMl ? (
+                      <span className="rounded-full bg-atlas-skySoft px-2 py-0.5 text-[10px] font-semibold text-atlas-primary">
+                        {compareMl.verdict_label}
+                      </span>
+                    ) : (
+                      <span className="animate-pulse text-[10px] text-atlas-muted">
+                        Scoring pixels…
+                      </span>
+                    )}
+                  </div>
+
+                  {compareMl && (
+                    <>
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-xl bg-[#F8FAFE] px-2 py-1.5">
+                          <p className="text-[9.5px] text-atlas-muted">Similarity</p>
+                          <p className="tabular-mono text-xs font-bold text-[#2E7D32]">
+                            {compareMl.similarity_score_0_100.toFixed(1)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-[#F8FAFE] px-2 py-1.5">
+                          <p className="text-[9.5px] text-atlas-muted">
+                            {compareMl.different_regions ? "Contrast" : "ML Change"}
+                          </p>
+                          <p className="tabular-mono text-xs font-bold text-atlas-primary">
+                            {compareMl.change_score_0_100.toFixed(1)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-[#F8FAFE] px-2 py-1.5">
+                          <p className="text-[9.5px] text-atlas-muted">Confidence</p>
+                          <p className="tabular-mono text-xs font-bold text-atlas-text">
+                            {compareMl.confidence_score_0_100.toFixed(1)}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="truncate text-[10.5px] text-atlas-muted">
+                        Driver: <strong className="text-atlas-text">{compareMl.dominant_driver}</strong>
+                      </p>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setCompareModalOpen(true)}
+                    className="inline-flex h-7 w-full items-center justify-center rounded-full border border-atlas-primary/30 bg-atlas-skyTint text-[11px] font-semibold text-atlas-primary transition-colors hover:bg-atlas-skySoft"
+                  >
+                    Open Full ML Scores &amp; Heatmaps
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Available Online Images */}
@@ -1403,6 +1478,8 @@ export function DataExplorerView() {
         temporalDelta={compareDelta}
         aiSummary={compareAi}
         loadingAi={loadingCompareAi}
+        mlResult={compareMl}
+        loadingMl={loadingCompareMl}
         aoiBbox={compareBbox}
         differentRegions={compareDifferentRegions}
       />

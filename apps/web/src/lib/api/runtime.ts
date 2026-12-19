@@ -2,6 +2,8 @@ import { API_BASE, apiFetch } from "./client";
 import type {
   AnalysisSummaryRequest,
   AnalysisSummaryResponse,
+  AOIInput,
+  CompareMlResponse,
   PixelResponse,
   SceneIntelligenceRequest,
   SceneIntelligenceResponse,
@@ -87,6 +89,22 @@ export function postAnalysisIntelligence(
   signal?: AbortSignal,
 ): Promise<SceneIntelligenceResponse> {
   return apiFetch<SceneIntelligenceResponse>("/api/v1/analysis/intelligence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export function postCompareMl(
+  payload: {
+    scene_ids: string[];
+    aoi?: AOIInput | null;
+    different_regions?: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<CompareMlResponse> {
+  return apiFetch<CompareMlResponse>("/api/v1/analysis/compare-ml", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

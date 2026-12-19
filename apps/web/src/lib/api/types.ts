@@ -401,3 +401,75 @@ export interface SceneIntelligenceResponse {
   uncertainty_note: string;
   timing_ms: number;
 }
+
+export interface CompareMlSubScores {
+  wasserstein_emd_0_100: number;
+  jensen_shannon_0_100: number;
+  ks_shift_0_100: number;
+  feature_mahalanobis_0_100: number;
+}
+
+export interface CompareMlFeatureDelta {
+  feature: string;
+  label: string;
+  first_median: number | null;
+  last_median: number | null;
+  delta: number | null;
+  robust_z_shift: number | null;
+}
+
+export interface CompareMlPassStats {
+  scene_id: string;
+  acquired_at: string;
+  sensor: SensorType;
+  eligible_pixels: number;
+  clear_sky_pct: number;
+  mean_severity_0_100: number | null;
+  median_severity_0_100: number | null;
+  health_score_0_100?: number | null;
+  high_stress_pct?: number;
+  ndvi_median?: number | null;
+  ndre_median?: number | null;
+  ndmi_median?: number | null;
+  sam_median?: number | null;
+}
+
+export interface CompareMlTransitionMetrics {
+  matched_pixels: number;
+  improved_pct: number;
+  stable_pct: number;
+  worsened_pct: number;
+  newly_severe_pct: number;
+  mean_pixel_delta: number;
+  rmse_severity_0_100: number;
+}
+
+export interface CompareMlResponse {
+  algorithm: string;
+  model_version: string;
+  validation_status: "unvalidated_no_ground_truth_labels";
+  different_regions: boolean;
+  passes_compared: number;
+  first_date: string;
+  last_date: string;
+  similarity_score_0_100: number;
+  change_score_0_100: number;
+  confidence_score_0_100: number;
+  cosine_similarity_0_100?: number;
+  first_health_score_0_100?: number | null;
+  last_health_score_0_100?: number | null;
+  health_score_delta?: number | null;
+  direction: "improving" | "stable" | "deteriorating" | "distinct_regions";
+  verdict_label: string;
+  dominant_driver: string;
+  field_priority?: "low" | "watch" | "high";
+  field_priority_label?: string;
+  action_takeaway?: string;
+  explanation: string;
+  sub_scores: CompareMlSubScores;
+  feature_deltas: CompareMlFeatureDelta[];
+  pass_stats: CompareMlPassStats[];
+  transition?: CompareMlTransitionMetrics | null;
+  pairwise_similarity: number[][];
+  timing_ms: number;
+}
