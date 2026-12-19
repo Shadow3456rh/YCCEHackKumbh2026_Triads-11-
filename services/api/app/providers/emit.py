@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import earthaccess
 import xarray as xr
@@ -99,14 +103,46 @@ def _granule_data_links(granule: Any) -> list[str]:
 
 
 def _classify_emit_asset(url: str) -> str:
-    lower = url.lower()
-    if "_rfl_" in lower and "uncert" not in lower:
-        return "EMIT_L2A_RFL"
-    if "_rfluncert_" in lower:
+    # Inspect only the filename — NASA LP DAAC parent directories contain
+    # EMIT_L2A_RFL_001_... even for MASK and RFLUNCERT files.
+    name = _filename_from_url(url).lower()
+    if "_rfluncert_" in name:
         return "EMIT_L2A_RFLUNCERT"
-    if "_mask_" in lower:
+    if "_mask_" in name:
         return "EMIT_L2A_MASK"
+    if "_rfl_" in name and "uncert" not in name:
+        return "EMIT_L2A_RFL"
     return Path(sanitize_url(url)).stem
+
+
+def _filename_from_url(url: str) -> str:
+    return Path(urlsplit(url).path).name
+
+
+def _select_required_emit_links(granule: Any) -> list[str]:
+    """Keep only EMIT reflectance and quality mask NetCDF files.
+
+    Skips ``EMIT_L2A_RFLUNCERT`` (~1.5–1.8 GB per granule) because the
+    normalizer and spectral pipeline only read ``RFL`` and ``MASK``.
+    """
+    nc_links = [
+        link
+        for link in _granule_data_links(granule)
+        if _filename_from_url(link).lower().endswith(".nc")
+    ]
+    required = [
+        link
+        for link in nc_links
+        if _classify_emit_asset(link) in {"EMIT_L2A_RFL", "EMIT_L2A_MASK"}
+    ]
+    if required:
+        # Preserve deterministic order: MASK (small) first, then RFL (large).
+        return sorted(required, key=lambda u: 0 if _classify_emit_asset(u) == "EMIT_L2A_MASK" else 1)
+    return [link for link in nc_links if "rfluncert" not in link.lower()]
+
+
+def _format_bytes_mb(num_bytes: int) -> str:
+    return f"{num_bytes / (1024 * 1024):.0f} MB"
 
 
 def _granule_to_scene_record(
@@ -214,6 +250,7 @@ class EmitProvider(AcquisitionProvider):
         self._search_datasets_fn = search_datasets_fn or earthaccess.search_datasets
         self._search_data_fn = search_data_fn or earthaccess.search_data
         self._download_fn = download_fn or earthaccess.download
+        self._uses_custom_download_fn = download_fn is not None
 
     def _ensure_authenticated(self) -> None:
         creds = self._settings.credentials_configured()
@@ -363,6 +400,150 @@ class EmitProvider(AcquisitionProvider):
             aoi=aoi,
         )
 
+    def _stream_download_emit_urls(
+        self,
+        urls: list[str],
+        scene_dir: Path,
+        progress_cb: Callable[[int, int, str], None] | None = None,
+    ) -> list[Path]:
+        """Stream-download required EMIT NetCDF files in parallel with live byte progress."""
+        session_factory = getattr(earthaccess, "get_requests_https_session", None)
+        if not callable(session_factory):
+            raise RuntimeError("earthaccess.get_requests_https_session unavailable")
+
+        # Probe sizes & reuse complete files; stream remaining files concurrently.
+        started = time.monotonic()
+        lock = threading.Lock()
+        bytes_by_file: dict[str, int] = {}
+        totals_by_file: dict[str, int] = {}
+        last_report = [0.0]
+
+        def _emit_progress(force: bool = False) -> None:
+            if progress_cb is None:
+                return
+            now = time.monotonic()
+            if not force and (now - last_report[0]) < 1.0:
+                return
+            last_report[0] = now
+            done_bytes = sum(bytes_by_file.values())
+            total_bytes = sum(totals_by_file.values())
+            elapsed = max(0.1, now - started)
+            rate_mb = (done_bytes / (1024 * 1024)) / elapsed
+            if total_bytes > 0:
+                pct_done = max(1, min(1000, int(round((done_bytes / total_bytes) * 1000))))
+                label = (
+                    f"raw:Downloading EMIT reflectance & mask "
+                    f"({_format_bytes_mb(done_bytes)} / {_format_bytes_mb(total_bytes)} · "
+                    f"{rate_mb:.1f} MB/s)"
+                )
+                progress_cb(pct_done, 1000, label)
+            else:
+                label = (
+                    f"raw:Downloading EMIT reflectance & mask "
+                    f"({_format_bytes_mb(done_bytes)} · {rate_mb:.1f} MB/s)"
+                )
+                progress_cb(min(900, max(50, int(done_bytes // (1024 * 1024)))), 1000, label)
+
+        def _download_one(url: str) -> Path:
+            filename = _filename_from_url(url)
+            dest = scene_dir / filename
+            if dest.exists() and dest.stat().st_size > 0:
+                size = dest.stat().st_size
+                with lock:
+                    bytes_by_file[filename] = size
+                    totals_by_file[filename] = size
+                _emit_progress(force=True)
+                return dest
+
+            part = scene_dir / f"{filename}.part"
+            session = session_factory()
+            try:
+                existing_part = part.stat().st_size if part.exists() else 0
+                headers = {"Range": f"bytes={existing_part}-"} if existing_part > 0 else {}
+                with session.get(
+                    url,
+                    stream=True,
+                    allow_redirects=True,
+                    headers=headers,
+                    timeout=(15, 90),
+                ) as resp:
+                    resp.raise_for_status()
+                    resuming = resp.status_code == 206 and existing_part > 0
+                    content_len = int(resp.headers.get("Content-Length") or 0)
+                    total_for_file = (existing_part + content_len) if resuming else content_len
+                    downloaded_for_file = existing_part if resuming else 0
+                    with lock:
+                        bytes_by_file[filename] = downloaded_for_file
+                        if total_for_file > 0:
+                            totals_by_file[filename] = total_for_file
+                    _emit_progress(force=True)
+
+                    mode = "ab" if resuming else "wb"
+                    with part.open(mode) as fh:
+                        for chunk in resp.iter_content(chunk_size=4 * 1024 * 1024):
+                            if not chunk:
+                                continue
+                            fh.write(chunk)
+                            downloaded_for_file += len(chunk)
+                            with lock:
+                                bytes_by_file[filename] = downloaded_for_file
+                            _emit_progress()
+                os.replace(part, dest)
+                with lock:
+                    final_size = dest.stat().st_size
+                    bytes_by_file[filename] = final_size
+                    totals_by_file[filename] = max(totals_by_file.get(filename, 0), final_size)
+                _emit_progress(force=True)
+                return dest
+            finally:
+                close_fn = getattr(session, "close", None)
+                if callable(close_fn):
+                    close_fn()
+
+        max_workers = max(1, min(2, len(urls)))
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="emit-dl") as pool:
+            futures = [pool.submit(_download_one, url) for url in urls]
+            return [fut.result() for fut in futures]
+
+    def _download_with_size_monitor(
+        self,
+        targets: list[Any],
+        scene_dir: Path,
+        progress_cb: Callable[[int, int, str], None] | None = None,
+    ) -> list[str]:
+        """Fallback earthaccess.download wrapper that reports live MB written to disk."""
+        stop_evt = threading.Event()
+        started = time.monotonic()
+
+        def _monitor() -> None:
+            while not stop_evt.wait(1.5):
+                if progress_cb is None:
+                    return
+                total_bytes = sum(
+                    p.stat().st_size
+                    for p in scene_dir.glob("*.nc*")
+                    if "rfluncert" not in p.name.lower()
+                )
+                elapsed = max(0.1, time.monotonic() - started)
+                rate_mb = (total_bytes / (1024 * 1024)) / elapsed
+                # Use conservative 1.8 GB reference until exact size is known.
+                est_total = max(total_bytes + 1, int(1850 * 1024 * 1024))
+                pct = max(50, min(920, int(round((total_bytes / est_total) * 1000))))
+                progress_cb(
+                    pct,
+                    1000,
+                    f"raw:Downloading EMIT reflectance & mask "
+                    f"({_format_bytes_mb(total_bytes)} · {rate_mb:.1f} MB/s)",
+                )
+
+        monitor = threading.Thread(target=_monitor, daemon=True, name="emit-dl-mon")
+        monitor.start()
+        try:
+            return [str(p) for p in self._download_fn(targets, local_path=str(scene_dir))]
+        finally:
+            stop_evt.set()
+            monitor.join(timeout=1.0)
+
     def fetch_aoi(
         self,
         source_item_id: str,
@@ -373,7 +554,7 @@ class EmitProvider(AcquisitionProvider):
     ) -> SceneRecord:
         del bands
         if progress_cb is not None:
-            progress_cb(0, 1, "EMIT NetCDF")
+            progress_cb(10, 1000, "raw:Finding NASA EMIT granule & skipping unused uncertainty file…")
         granule, collection_id, version = self._find_granule(source_item_id)
         record = _granule_to_scene_record(
             granule,
@@ -387,21 +568,79 @@ class EmitProvider(AcquisitionProvider):
         scene_dir = output_dir / "emit" / source_item_id
         scene_dir.mkdir(parents=True, exist_ok=True)
 
-        existing_nc = sorted(scene_dir.glob("*.nc"))
+        selected_links = _select_required_emit_links(granule)
+        expected_names = {_filename_from_url(u) for u in selected_links}
+        existing_nc = sorted(
+            p
+            for p in scene_dir.glob("*.nc")
+            if p.is_file() and p.stat().st_size > 0 and "rfluncert" not in p.name.lower()
+        )
+        has_existing_rfl = any(
+            "_rfl_" in p.name.lower() and "uncert" not in p.name.lower() for p in existing_nc
+        )
+        all_expected_present = bool(expected_names) and expected_names.issubset(
+            {p.name for p in existing_nc}
+        )
+
         downloaded_paths: list[Path]
-        if existing_nc:
+        if has_existing_rfl and (all_expected_present or not expected_names):
             downloaded_paths = existing_nc
-        else:
-            def _download() -> list[str]:
+        elif self._uses_custom_download_fn:
+            targets: list[Any] = selected_links if selected_links else [granule]
+
+            def _download_custom() -> list[str]:
                 try:
-                    return [str(p) for p in self._download_fn([granule], local_path=str(scene_dir))]
+                    return [str(p) for p in self._download_fn(targets, local_path=str(scene_dir))]
                 except Exception as exc:
                     raise ProviderUnavailableError(
                         f"NASA EMIT NetCDF download failed: {exc}",
                         error_code="EMIT_DOWNLOAD_FAILED",
                     ) from exc
 
-            downloaded_paths = [Path(p) for p in retry_with_backoff(_download, max_attempts=3)]
+            downloaded_paths = [Path(p) for p in retry_with_backoff(_download_custom, max_attempts=3)]
+        else:
+            def _download_fast() -> list[Path]:
+                if selected_links:
+                    try:
+                        return self._stream_download_emit_urls(
+                            selected_links,
+                            scene_dir,
+                            progress_cb=progress_cb,
+                        )
+                    except ProviderError:
+                        raise
+                    except Exception:
+                        # Fall back to earthaccess.download on filtered URLs (still skips RFLUNCERT).
+                        try:
+                            return [
+                                Path(p)
+                                for p in self._download_with_size_monitor(
+                                    selected_links,
+                                    scene_dir,
+                                    progress_cb=progress_cb,
+                                )
+                            ]
+                        except Exception as exc:
+                            raise ProviderUnavailableError(
+                                f"NASA EMIT NetCDF download failed: {exc}",
+                                error_code="EMIT_DOWNLOAD_FAILED",
+                            ) from exc
+                try:
+                    return [
+                        Path(p)
+                        for p in self._download_with_size_monitor(
+                            [granule],
+                            scene_dir,
+                            progress_cb=progress_cb,
+                        )
+                    ]
+                except Exception as exc:
+                    raise ProviderUnavailableError(
+                        f"NASA EMIT NetCDF download failed: {exc}",
+                        error_code="EMIT_DOWNLOAD_FAILED",
+                    ) from exc
+
+            downloaded_paths = retry_with_backoff(_download_fast, max_attempts=3)
 
         # Inspect reflectance NetCDF metadata (wavelength count & GLT/location presence).
         wavelength_count: int | None = None
@@ -457,7 +696,7 @@ class EmitProvider(AcquisitionProvider):
 
         final_status = "fetched_raw" if record.fully_covers_aoi is not False else "partial_coverage"
         if progress_cb is not None:
-            progress_cb(1, 1, "EMIT NetCDF")
+            progress_cb(1000, 1000, "raw:EMIT reflectance & mask ready")
         updated_record = record.model_copy(
             update={
                 "bands": band_summary,

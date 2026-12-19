@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { IntelligenceCard } from "@/components/feedback/IntelligenceCard";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
@@ -55,6 +55,26 @@ export function DistrictReportsView() {
     useState<ReportExportFormat | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [showPrintSheet, setShowPrintSheet] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onBeforePrint = () => setShowPrintSheet(true);
+    const onAfterPrint = () => setShowPrintSheet(false);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
+  }, []);
+
+  const handlePrintReport = () => {
+    if (!report) return;
+    setShowPrintSheet(true);
+    window.setTimeout(() => {
+      window.print();
+    }, 90);
+  };
 
   useEffect(() => {
     if (selectedRegion) {
@@ -213,6 +233,304 @@ export function DistrictReportsView() {
 
   return (
     <div key={selectedSensor} className="atlas-enter space-y-4">
+      {showPrintSheet && report && ab && (
+        <article
+          aria-label="Printable crop health report"
+          className="space-y-4 bg-white p-2 text-xs text-[#142033]"
+        >
+          {/* Print Header */}
+          <div className="flex items-start justify-between gap-4 border-b-2 border-[#2457D6] pb-3">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-widest text-[#2457D6]">
+                SpectraEarth · Orbital Planet Health Monitor
+              </p>
+              <h1 className="mt-0.5 font-heading text-xl font-bold text-[#142033]">
+                Agricultural Crop Health Report
+              </h1>
+              <p className="mt-0.5 text-xs text-[#4B5B70]">
+                {report.scope_name} ·{" "}
+                {report.scope_type === "verified_district"
+                  ? "District Boundary"
+                  : report.scope_type === "farm_polygon"
+                    ? "Farm Boundary"
+                    : "Selected Area"}
+                {report.boundary_source ? ` (${report.boundary_source})` : ""}
+              </p>
+            </div>
+            <div className="text-right text-[10px] text-[#4B5B70]">
+              <p className="tabular-mono font-semibold text-[#142033]">
+                ID: {report.report_id}
+              </p>
+              <p className="tabular-mono">
+                Image Date: {report.provenance.acquired_at.slice(0, 10)}
+              </p>
+              <p className="tabular-mono">
+                Generated: {report.generated_at.slice(0, 19).replace("T", " ")} UTC
+              </p>
+              <p className="tabular-mono">
+                Bounds: {report.aoi_bbox_wgs84.map((n) => n.toFixed(4)).join(", ")}
+              </p>
+            </div>
+          </div>
+
+          {/* Executive Summary */}
+          <div className="atlas-print-avoid-break rounded-xl border border-[#DCE3EB] bg-[#F6F9FD] p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#2457D6]">
+              Executive Summary
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#142033]">
+              {report.headline_summary}
+            </p>
+          </div>
+
+          {/* Area Reconciliation Table */}
+          <div className="atlas-print-avoid-break space-y-1.5">
+            <h2 className="font-heading text-sm font-semibold text-[#142033]">
+              1. Area Reconciliation &amp; Crop Health Breakdown
+            </h2>
+            <table className="w-full border-collapse border border-[#DCE3EB] text-[11px]">
+              <thead className="bg-[#F1F4F8] text-left">
+                <tr>
+                  <th className="border border-[#DCE3EB] px-2.5 py-1.5 font-semibold">Metric</th>
+                  <th className="border border-[#DCE3EB] px-2.5 py-1.5 font-semibold">Area / Value</th>
+                  <th className="border border-[#DCE3EB] px-2.5 py-1.5 font-semibold">Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1">Total Region Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1 font-medium">{ab.total_region_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">Unobserved outside scene: {ab.unobserved_outside_scene_area_ha.toFixed(1)} ha</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1">Observed Inside Scene</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1 font-medium">{ab.observed_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{ab.total_clipped_pixels.toLocaleString()} pixels · {ab.usable_coverage_pct_of_observed.toFixed(1)}% clear sky</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 font-medium">Analyzed Eligible Cropland</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1 font-semibold">{ab.analyzed_agricultural_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{ab.eligible_pixels.toLocaleString()} px ({ab.eligible_coverage_pct_of_observed.toFixed(1)}% of observed)</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#2E7D32] font-medium">Healthy Crop Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{ab.healthy_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{(report.severity_counts.healthy ?? 0).toLocaleString()} px</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#9A7400] font-medium">Mild Stress Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{ab.mild_stress_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{(report.severity_counts.mild ?? 0).toLocaleString()} px</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#B45309] font-medium">Moderate Stress Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{ab.moderate_stress_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{(report.severity_counts.moderate ?? 0).toLocaleString()} px</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#B83232] font-medium">High Stress Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1 font-semibold">{ab.severe_stress_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{(report.severity_counts.severe ?? 0).toLocaleString()} px ({ab.severe_stress_pct_of_eligible.toFixed(1)}% of eligible)</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 font-medium">Total Potential Stress Area</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1 font-semibold">{ab.total_potential_stress_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{ab.potential_stress_pct_of_eligible.toFixed(1)}% of eligible cropland</td>
+                </tr>
+                <tr>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1">Excluded / Masked Non-Crop</td>
+                  <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{ab.excluded_or_unknown_area_ha.toFixed(1)} ha</td>
+                  <td className="border border-[#DCE3EB] px-2.5 py-1 text-[#4B5B70]">{ab.excluded_pixels.toLocaleString()} px · Reconciled: {ab.reconciliation_ok ? "Yes" : "No"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Cloud Mask & Confounder Exclusions */}
+          <div className="atlas-print-avoid-break space-y-1.5">
+            <h2 className="font-heading text-sm font-semibold text-[#142033]">
+              2. Cloud Masking &amp; Confounder Exclusions
+            </h2>
+            <p className="text-[11px] text-[#4B5B70]">
+              Unmasked naive single-band red thresholding alone would have flagged{" "}
+              <strong className="tabular-mono text-[#142033]">
+                {report.naive_baseline_flagged_pixels.toLocaleString()}
+              </strong>{" "}
+              pixels inside this region.
+            </p>
+            {intelligence && (
+              <p className="text-[11px] text-[#142033]">
+                Mask layer: <strong>{intelligence.cloud_mask.mask_layer_used}</strong> — Clear sky{" "}
+                <strong>{intelligence.cloud_mask.clear_sky_pct.toFixed(1)}%</strong> · Clouds{" "}
+                <strong>{intelligence.cloud_mask.cloud_masked_pct.toFixed(1)}%</strong> · Shadows{" "}
+                <strong>{intelligence.cloud_mask.shadow_masked_pct.toFixed(1)}%</strong> · Soil/Roof/Water/Other{" "}
+                <strong>{intelligence.cloud_mask.other_excluded_pct.toFixed(1)}%</strong>.
+              </p>
+            )}
+            {exclusionEntries.length > 0 && (
+              <table className="w-full border-collapse border border-[#DCE3EB] text-[11px]">
+                <thead className="bg-[#F1F4F8] text-left">
+                  <tr>
+                    <th className="border border-[#DCE3EB] px-2.5 py-1 font-semibold">Exclusion Reason</th>
+                    <th className="border border-[#DCE3EB] px-2.5 py-1 font-semibold">Pixels Excluded</th>
+                    <th className="border border-[#DCE3EB] px-2.5 py-1 font-semibold">Approx Area (ha)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {exclusionEntries.map(([code, cnt]) => (
+                    <tr key={`pr-ex-${code}`}>
+                      <td className="border border-[#DCE3EB] px-2.5 py-1">{formatExclusionLabel(code)} ({code})</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{cnt.toLocaleString()}</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2.5 py-1">{(cnt * ab.pixel_area_ha).toFixed(2)} ha</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Date-to-Date Temporal Change */}
+          {report.temporal_delta && (
+            <div className="atlas-print-avoid-break space-y-1.5">
+              <h2 className="font-heading text-sm font-semibold text-[#142033]">
+                3. Date-to-Date Change Over Time
+              </h2>
+              <p className="text-[11px] text-[#4B5B70]">
+                Baseline <strong className="tabular-mono text-[#142033]">{report.temporal_delta.baseline_acquired_at.slice(0, 10)}</strong> → Target{" "}
+                <strong className="tabular-mono text-[#142033]">{report.temporal_delta.target_acquired_at.slice(0, 10)}</strong> ({report.temporal_delta.days_between} days,{" "}
+                {report.temporal_delta.common_eligible_pixels.toLocaleString()} matched clear pixels).
+                {" "}ΔNDVI: <strong>{formatMetric(report.temporal_delta.mean_delta_ndvi, 3)}</strong> ·
+                {" "}ΔNDRE: <strong>{formatMetric(report.temporal_delta.mean_delta_ndre, 3)}</strong> ·
+                {" "}ΔNDMI: <strong>{formatMetric(report.temporal_delta.mean_delta_ndmi, 3)}</strong> ·
+                {" "}ΔStress: <strong>{formatMetric(report.temporal_delta.mean_delta_severity_0_100, 1)} pts</strong>.
+              </p>
+            </div>
+          )}
+
+          {/* Priority Inspection Zones */}
+          <div className="atlas-print-avoid-break space-y-1.5">
+            <h2 className="font-heading text-sm font-semibold text-[#142033]">
+              {report.temporal_delta ? "4" : "3"}. Priority Inspection Zones ({report.priority_zones.length})
+            </h2>
+            {report.priority_zones.length > 0 ? (
+              <table className="w-full border-collapse border border-[#DCE3EB] text-[10px]">
+                <thead className="bg-[#F1F4F8] text-left">
+                  <tr>
+                    <th className="border border-[#DCE3EB] px-2 py-1">Zone</th>
+                    <th className="border border-[#DCE3EB] px-2 py-1">Centroid (WGS84)</th>
+                    <th className="border border-[#DCE3EB] px-2 py-1">Area</th>
+                    <th className="border border-[#DCE3EB] px-2 py-1">Mean / Max Stress</th>
+                    <th className="border border-[#DCE3EB] px-2 py-1">NDVI / NDRE / NDMI</th>
+                    <th className="border border-[#DCE3EB] px-2 py-1">Key Signals &amp; Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.priority_zones.map((z) => (
+                    <tr key={`pr-z-${z.zone_id}`}>
+                      <td className="border border-[#DCE3EB] px-2 py-1 font-semibold">#{z.rank} ({z.severity_category})</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{z.centroid_lat.toFixed(5)}N, {z.centroid_lon.toFixed(5)}E</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{z.area_ha.toFixed(1)} ha</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{z.mean_severity_0_100.toFixed(1)} / {z.max_severity_0_100.toFixed(1)}</td>
+                      <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{formatMetric(z.mean_ndvi, 2)} / {formatMetric(z.mean_ndre, 2)} / {formatMetric(z.mean_ndmi, 2)}</td>
+                      <td className="border border-[#DCE3EB] px-2 py-1">{z.contributing_indicators.map(formatIndicatorPlain).join(", ")} — {z.recommended_action}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="text-[11px] text-[#4B5B70]">No contiguous mild-to-severe stress clusters met reporting threshold.</p>
+            )}
+          </div>
+
+          {/* ML Field Forecast & Clustering */}
+          {intelligence && (
+            <div className="atlas-print-avoid-break space-y-1.5">
+              <h2 className="font-heading text-sm font-semibold text-[#142033]">
+                ML Field Risk Forecast &amp; Spatial-Spectral Clusters (Provisional)
+              </h2>
+              <p className="text-[11px] text-[#142033]">{intelligence.headline}</p>
+              <p className="text-[10px] text-[#4B5B70]">
+                Model: {intelligence.ml_model.model_name} ({intelligence.ml_model.model_version}) · Validation:{" "}
+                <span className="tabular-mono">{intelligence.ml_model.validation_status}</span> · Seed:{" "}
+                <span className="tabular-mono">{intelligence.ml_model.seed}</span> · Silhouette:{" "}
+                <span className="tabular-mono">{intelligence.ml_model.silhouette_score ?? "—"}</span>
+              </p>
+              {intelligence.clusters.length > 0 && (
+                <table className="w-full border-collapse border border-[#DCE3EB] text-[10px]">
+                  <thead className="bg-[#F1F4F8] text-left">
+                    <tr>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Cluster</th>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Risk</th>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Area</th>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Health / Risk</th>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Main Driver</th>
+                      <th className="border border-[#DCE3EB] px-2 py-1">Centroid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {intelligence.clusters.map((c) => (
+                      <tr key={`pr-cl-${c.zone_id}`}>
+                        <td className="border border-[#DCE3EB] px-2 py-1 font-medium">#{c.rank} {c.cluster_label}</td>
+                        <td className="border border-[#DCE3EB] px-2 py-1 capitalize">{c.risk_level}</td>
+                        <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{c.area_ha.toFixed(1)} ha</td>
+                        <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{c.mean_health_score_0_100.toFixed(0)} / {c.ml_risk_score_0_100.toFixed(0)}</td>
+                        <td className="border border-[#DCE3EB] px-2 py-1">{c.dominant_driver}</td>
+                        <td className="tabular-mono border border-[#DCE3EB] px-2 py-1">{c.centroid_lat.toFixed(4)}N, {c.centroid_lon.toFixed(4)}E</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {/* Full Technical Provenance */}
+          <div className="atlas-print-avoid-break space-y-1 rounded-xl border border-[#DCE3EB] p-3 text-[10px]">
+            <h2 className="font-heading text-xs font-semibold text-[#142033]">
+              Satellite Source &amp; Technical Provenance
+            </h2>
+            <p className="tabular-mono break-all text-[#4B5B70]">
+              Scene ID: {report.provenance.scene_id} | Collection: {report.provenance.collection_id} | Source Item: {report.provenance.source_item_id}
+            </p>
+            <p className="text-[#4B5B70]">
+              Sensor: {formatSensorName(report.provenance.sensor)} ({report.provenance.product} v{report.provenance.version}) · Mode: {report.provenance.acquisition_mode} · CRS: {report.provenance.crs} · Analysis Grid: {report.provenance.analysis_resolution_m} m
+            </p>
+            <p className="text-[#4B5B70]">
+              Bands: {report.provenance.band_count} ({report.provenance.wavelength_range_nm[0].toFixed(0)}–{report.provenance.wavelength_range_nm[1].toFixed(0)} nm) · Pipeline: {report.provenance.pipeline_version} · Science Config: {report.provenance.config_version} · Area Method: {ab.area_calculation_method}
+            </p>
+            <p className="text-[#4B5B70]">
+              {report.provenance.sensor === "landsat"
+                ? "Common Score Weights (Landsat — no Red-Edge): NDVI 35.7% · NDMI 35.7% · SAM 28.6%."
+                : "Common Score Weights: NDVI 25.0% · NDRE 30.0% · NDMI 25.0% · SAM 20.0%."}
+            </p>
+            <p className="tabular-mono text-[#4B5B70]">
+              Acquired: {report.provenance.acquired_at} | Ingested: {report.provenance.ingested_at}
+            </p>
+          </div>
+
+          {/* Field Guidance & Scientific Caveats */}
+          <div className="atlas-print-avoid-break space-y-1 text-[10px]">
+            <h2 className="font-heading text-xs font-semibold text-[#142033]">
+              Field Verification Guidance &amp; Scientific Limitations
+            </h2>
+            <ul className="list-disc space-y-0.5 pl-4 text-[#4B5B70]">
+              {report.field_verification_guidance.map((g, i) => (
+                <li key={`prg-${i}`}>{g}</li>
+              ))}
+              {report.scientific_caveats.map((c, i) => (
+                <li key={`prc-${i}`}>{c}</li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="border-t border-[#DCE3EB] pt-2 text-center text-[9px] text-[#64748B]">
+            Generated deterministically offline by SpectraEarth · Provisional satellite reflectance indicators only — confirm conditions physically in the field before agronomic intervention.
+          </p>
+        </article>
+      )}
+
+      {/* Interactive Screen Report View (hidden while printing) */}
+      <div className={showPrintSheet ? "hidden" : "space-y-4 print:hidden"}>
       {/* Scope & Export Controls */}
       <section
         aria-label="Reporting scope and deterministic exports"
@@ -228,7 +546,16 @@ export function DistrictReportsView() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              disabled={!report}
+              onClick={handlePrintReport}
+              className="inline-flex items-center gap-1.5 rounded-full bg-atlas-primary px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-atlas-primary/90 disabled:bg-atlas-border disabled:text-atlas-muted disabled:opacity-60"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Print Report</span>
+            </button>
             {(["pdf", "csv", "json"] as ReportExportFormat[]).map((fmt) => (
               <button
                 key={fmt}
@@ -708,6 +1035,7 @@ export function DistrictReportsView() {
           </section>
         )
       )}
+      </div>
     </div>
   );
 }

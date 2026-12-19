@@ -325,8 +325,31 @@ class SceneNormalizer:
         *,
         aoi: AOIInput | None,
     ) -> NormalizedCubeMetadata:
-        asset_by_band = {a.band_id: a for a in record.assets}
-        rfl_asset = asset_by_band.get("EMIT_L2A_RFL")
+        rfl_asset = next(
+            (
+                a
+                for a in record.assets
+                if a.local_path
+                and Path(a.local_path).is_file()
+                and "_rfl_" in Path(a.local_path).name.lower()
+                and "uncert" not in Path(a.local_path).name.lower()
+                and "_mask_" not in Path(a.local_path).name.lower()
+            ),
+            None,
+        )
+        if rfl_asset is None:
+            rfl_asset = next(
+                (
+                    a
+                    for a in record.assets
+                    if a.band_id == "EMIT_L2A_RFL"
+                    and a.local_path
+                    and Path(a.local_path).is_file()
+                    and "_mask_" not in Path(a.local_path).name.lower()
+                    and "uncert" not in Path(a.local_path).name.lower()
+                ),
+                None,
+            )
         if (
             rfl_asset is None
             or not rfl_asset.local_path
@@ -337,7 +360,16 @@ class SceneNormalizer:
                 error_code="MISSING_LOCAL_ASSET",
                 retryable=False,
             )
-        mask_asset = asset_by_band.get("EMIT_L2A_MASK")
+        mask_asset = next(
+            (
+                a
+                for a in record.assets
+                if a.local_path
+                and Path(a.local_path).is_file()
+                and "_mask_" in Path(a.local_path).name.lower()
+            ),
+            None,
+        )
         mask_path = (
             Path(mask_asset.local_path)
             if mask_asset and mask_asset.local_path and Path(mask_asset.local_path).is_file()

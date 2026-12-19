@@ -139,3 +139,33 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #142033 !important;
+    overflow: visible !important;
+    height: auto !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .atlas-enter,
+  .atlas-enter-delay {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .atlas-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -13,7 +13,7 @@ import {
   Satellite,
   X,
 } from "lucide-react";
-import { ATLAS_NAV_ITEMS, type NavItem } from "./nav-items";
+import { ATLAS_NAV_ITEMS, NASA_NAV_ITEMS, type NavItem } from "./nav-items";
 import { useAtlas } from "@/lib/state/atlas-context";
 
 function NavIcon({ id }: { id: NavItem["id"] }) {
@@ -247,6 +247,75 @@ function SidebarContent({
             );
           })()}
         </nav>
+
+        {/* Separate NASA EMIT Hyperspectral Dataset Dashboard section */}
+        <div className="border-t border-atlas-spaceBorder/80 px-2.5 py-2.5">
+          {!collapsed && (
+            <div className="mb-1.5 flex items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-wider text-sky-300/80">
+              <span>NASA Dataset</span>
+              <span className="rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-atlas-spaceGlow">
+                EMIT
+              </span>
+            </div>
+          )}
+          <nav aria-label="NASA dataset dashboard" className="relative">
+            {(() => {
+              const nasaActiveIdx = NASA_NAV_ITEMS.findIndex((item) =>
+                (item.href as string) === "/nasa"
+                  ? pathname === "/nasa"
+                  : pathname.startsWith(item.href),
+              );
+              return (
+                <div className="relative flex flex-col gap-1">
+                  {nasaActiveIdx >= 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-9 rounded-xl bg-white/[0.12] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                      style={{
+                        transform: `translateY(${nasaActiveIdx * 40}px)`,
+                      }}
+                    />
+                  )}
+                  {NASA_NAV_ITEMS.map((item) => {
+                    const isActive =
+                      (item.href as string) === "/nasa"
+                        ? pathname === "/nasa"
+                        : pathname.startsWith(item.href);
+
+                    return (
+                      <Link
+                        key={`nasa-${item.id}`}
+                        href={item.href}
+                        onClick={onNavigate}
+                        aria-current={isActive ? "page" : undefined}
+                        aria-label={`NASA ${item.label}`}
+                        title={collapsed ? `NASA ${item.label}` : undefined}
+                        className={`relative z-10 flex h-9 items-center gap-3 rounded-xl px-2.5 text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-spaceGlow ${
+                          collapsed ? "justify-center" : ""
+                        } ${
+                          isActive
+                            ? "text-white"
+                            : "text-slate-300 hover:bg-white/5 hover:text-white"
+                        }`}
+                      >
+                        <span
+                          className={`transition-colors duration-200 ${
+                            isActive ? "text-atlas-spaceGlow" : "text-slate-400"
+                          }`}
+                        >
+                          <NavIcon id={item.id} />
+                        </span>
+                        {!collapsed && (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </nav>
+        </div>
       </div>
 
       <div className="border-t border-atlas-spaceBorder p-3">

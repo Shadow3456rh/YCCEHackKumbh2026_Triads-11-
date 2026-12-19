@@ -170,11 +170,15 @@ class JobManager:
             elapsed = max(0.1, time.monotonic() - started_t)
             eta_s = max(0, int(round((elapsed / max(1, done)) * max(0, total - done))))
             eta_text = f" · ~{eta_s}s left" if done < total and eta_s > 0 else ""
+            if band_label.startswith("raw:"):
+                msg = f"{band_label[4:].strip()}{eta_text}"
+            else:
+                msg = f"Downloaded {done}/{total} layers ({band_label}){eta_text}"
             self._registry.update_job(
                 job_id,
                 state="running",
                 progress_if_known=round(frac, 3),
-                message=f"Downloaded {done}/{total} layers ({band_label}){eta_text}",
+                message=msg,
             )
 
         try:

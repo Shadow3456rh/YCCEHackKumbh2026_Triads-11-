@@ -19,7 +19,7 @@ from app.providers.base import (
     retry_with_backoff,
     sanitize_url,
 )
-from app.providers.emit import EmitProvider
+from app.providers.emit import EmitProvider, _select_required_emit_links
 from app.providers.sentinel2 import (
     SENTINEL2_REQUIRED_BANDS,
     Sentinel2Provider,
@@ -329,3 +329,147 @@ def test_emit_provider_requires_credentials_and_parses_mock_granule(tmp_path: Pa
     assert records[0].sensor == "emit"
     assert records[0].fully_covers_aoi is True
     assert "token=secret" not in records[0].assets[0].href_sanitized
+
+
+@pytest.mark.unit
+def test_emit_selects_only_rfl_and_mask_skipping_rfluncert(tmp_path: Path) -> None:
+    granule = {
+        "umm": {
+            "GranuleUR": "EMIT_L2A_RFL_001_20251218T072339_2535205_001",
+            "TemporalExtent": {
+                "RangeDateTime": {"BeginningDateTime": "2025-12-18T07:23:39Z"}
+            },
+            "CloudCover": 7.0,
+            "SpatialExtent": {
+                "HorizontalSpatialDomain": {
+                    "Geometry": {
+                        "GPolygons": [
+                            {
+                                "Boundary": {
+                                    "Points": [
+                                        {"Longitude": 78.7, "Latitude": 20.8},
+                                        {"Longitude": 79.3, "Latitude": 20.8},
+                                        {"Longitude": 79.3, "Latitude": 21.4},
+                                        {"Longitude": 78.7, "Latitude": 21.4},
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            },
+            "RelatedUrls": [
+                {
+                    "Type": "GET DATA",
+                    "URL": "https://data.lpdaac.earthdatacloud.nasa.gov/lp-prod-protected/EMITL2ARFL.001/EMIT_L2A_RFL_001_20251218T072339_2535205_001/EMIT_L2A_RFL_001_20251218T072339_2535205_001.nc",
+                },
+                {
+                    "Type": "GET DATA",
+                    "URL": "https://data.lpdaac.earthdatacloud.nasa.gov/lp-prod-protected/EMITL2ARFL.001/EMIT_L2A_RFL_001_20251218T072339_2535205_001/EMIT_L2A_RFLUNCERT_001_20251218T072339_2535205_001.nc",
+                },
+                {
+                    "Type": "GET DATA",
+                    "URL": "https://data.lpdaac.earthdatacloud.nasa.gov/lp-prod-protected/EMITL2ARFL.001/EMIT_L2A_RFL_001_20251218T072339_2535205_001/EMIT_L2A_MASK_001_20251218T072339_2535205_001.nc",
+                },
+            ],
+        }
+    }
+
+    selected = _select_required_emit_links(granule)
+    assert len(selected) == 2
+    assert "_MASK_" in selected[0]
+    assert "_RFL_" in selected[1]
+    assert all("RFLUNCERT" not in u for u in selected)
+
+    downloaded_targets: list[Any] = []
+    progress_events: list[tuple[int, int, str]] = []
+
+    def _fake_download(targets: list[Any], local_path: str) -> list[str]:
+        downloaded_targets.extend(targets)
+        out_paths: list[str] = []
+        for url in targets:
+            dest = Path(local_path) / Path(str(url)).name
+            dest.write_bytes(b"mock-nc")
+            out_paths.append(str(dest))
+        return out_paths
+
+    provider = EmitProvider(
+        Settings(_env_file=None, data_dir=tmp_path, earthdata_token="test-token"),
+        login_fn=lambda **_kw: None,
+        search_datasets_fn=lambda **_kw: [
+            {"meta": {"concept-id": "C2408750690-LPCLOUD"}, "umm": {"Version": "001"}}
+        ],
+        search_data_fn=lambda **_kw: [granule],
+        download_fn=_fake_download,
+    )
+    rec = provider.fetch_aoi(
+        "EMIT_L2A_RFL_001_20251218T072339_2535205_001",
+        AOIInput(bbox=(78.9, 21.0, 79.1, 21.2)),
+        tmp_path / "raw",
+        progress_cb=lambda d, t, m: progress_events.append((d, t, m)),
+    )
+    assert len(downloaded_targets) == 2
+    assert all("RFLUNCERT" not in str(u) for u in downloaded_targets)
+    assert progress_events[0][2].startswith("raw:")
+    assert progress_events[-1][0] == progress_events[-1][1]
+    assert len(rec.local_artifact_ids) == 2
+
+    # Second fetch reuses cached RFL + MASK without calling download_fn again.
+    downloaded_targets.clear()
+    provider.fetch_aoi(
+        "EMIT_L2A_RFL_001_20251218T072339_2535205_001",
+        AOIInput(bbox=(78.9, 21.0, 79.1, 21.2)),
+        tmp_path / "raw",
+    )
+    assert downloaded_targets == []
+
+
+@pytest.mark.unit
+def test_emit_stream_download_emits_byte_progress_and_skips_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.providers.emit as emit_mod
+
+    payload = b"x" * (2 * 1024 * 1024)
+
+    class _FakeResp:
+        status_code = 200
+        headers = {"Content-Length": str(len(payload))}
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_content(self, chunk_size: int = 1024) -> Any:
+            yield payload[: chunk_size // 2]
+            yield payload[chunk_size // 2 :]
+
+    class _FakeSession:
+        def get(self, url: str, **kwargs: Any) -> _FakeResp:
+            assert kwargs.get("stream") is True
+            assert kwargs.get("allow_redirects") is True
+            return _FakeResp()
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(emit_mod.earthaccess, "get_requests_https_session", lambda: _FakeSession())
+
+    provider = EmitProvider(
+        Settings(_env_file=None, data_dir=tmp_path, earthdata_token="test-token"),
+    )
+    events: list[tuple[int, int, str]] = []
+    out = provider._stream_download_emit_urls(
+        ["https://data.lpdaac.earthdatacloud.nasa.gov/EMIT_L2A_MASK_001_test.nc"],
+        tmp_path,
+        progress_cb=lambda d, t, m: events.append((d, t, m)),
+    )
+    assert len(out) == 1
+    assert out[0].exists() and out[0].stat().st_size == len(payload)
+    assert not (tmp_path / "EMIT_L2A_MASK_001_test.nc.part").exists()
+    assert any(m.startswith("raw:Downloading EMIT reflectance & mask") for _, _, m in events)

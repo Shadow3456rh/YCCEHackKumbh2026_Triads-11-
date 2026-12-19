@@ -27,7 +27,7 @@ export function Header() {
   const sensorLabel = formatSensorShort(selectedSensor);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-atlas-border/70 bg-atlas-surface/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-atlas-border/70 bg-atlas-surface/85 backdrop-blur-xl print:hidden">
       <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button

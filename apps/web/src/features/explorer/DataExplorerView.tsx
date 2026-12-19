@@ -5,17 +5,36 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Cloud,
   Crosshair,
   Download,
+  GitCompareArrows,
   MapPin,
+  Plus,
   Search,
   Sparkles,
+  Trash2,
+  X,
 } from "lucide-react";
+import {
+  PassCompareModal,
+  type ComparedPassData,
+} from "@/components/feedback/PassCompareModal";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
 import { MapCompareView } from "@/components/maps/MapCompareView";
 import { MapLegend } from "@/components/maps/MapLegend";
+import type {
+  ComparePassFact,
+  CompareSummaryResponse,
+} from "@/app/api/ai/compare/route";
+import { generateDistrictReport, type DateToDateDelta } from "@/lib/api/reports";
+import {
+  getTileMetadata,
+  postAnalysisIntelligence,
+  postAnalysisSummary,
+} from "@/lib/api/runtime";
 import {
   getJobStatus,
   prepareScene,
@@ -67,6 +86,41 @@ function makeBoxAroundPoint(
   ];
 }
 
+function intersectBboxes(
+  boxes: Array<[number, number, number, number]>,
+  minSpanDeg = 0.001,
+): [number, number, number, number] | null {
+  if (boxes.length === 0) return null;
+  let minLon = -Infinity;
+  let minLat = -Infinity;
+  let maxLon = Infinity;
+  let maxLat = Infinity;
+  for (const [b0, b1, b2, b3] of boxes) {
+    minLon = Math.max(minLon, b0);
+    minLat = Math.max(minLat, b1);
+    maxLon = Math.min(maxLon, b2);
+    maxLat = Math.min(maxLat, b3);
+  }
+  if (maxLon - minLon < minSpanDeg || maxLat - minLat < minSpanDeg) {
+    return null;
+  }
+  return [
+    Number(minLon.toFixed(6)),
+    Number(minLat.toFixed(6)),
+    Number(maxLon.toFixed(6)),
+    Number(maxLat.toFixed(6)),
+  ];
+}
+
+function bboxesOverlap(
+  a: [number, number, number, number],
+  b: [number, number, number, number],
+): boolean {
+  return intersectBboxes([a, b]) !== null;
+}
+
+void bboxesOverlap;
+
 function cloudBadge(cloudPct: number | null): { text: string; tone: string } {
   if (cloudPct === null || !Number.isFinite(cloudPct)) {
     return { text: "Cloud info unavailable", tone: "bg-atlas-bg text-atlas-muted" };
@@ -96,6 +150,7 @@ export function DataExplorerView() {
     setCustomRegion,
     selectedSensor,
     showNoDataNotice,
+    scenes,
     refreshScenes,
     selectedSceneId,
     selectedScene,
@@ -148,12 +203,32 @@ export function DataExplorerView() {
   const [activeJob, setActiveJob] = useState<JobStatus | null>(null);
   const [drawAoiMode, setDrawAoiMode] = useState<boolean>(false);
 
-  // Clear stale search results whenever centralized satellite changes
+  // 2-to-4 Satellite Pass Comparison Slots
+  const [compareSlots, setCompareSlots] = useState<Array<SceneRecord | null>>([
+    null,
+    null,
+  ]);
+  const [comparing, setComparing] = useState<boolean>(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
+  const [compareModalOpen, setCompareModalOpen] = useState<boolean>(false);
+  const [comparedPasses, setComparedPasses] = useState<ComparedPassData[]>([]);
+  const [compareDelta, setCompareDelta] = useState<DateToDateDelta | null>(null);
+  const [compareBbox, setCompareBbox] = useState<
+    [number, number, number, number] | null
+  >(null);
+  const [compareDifferentRegions, setCompareDifferentRegions] =
+    useState<boolean>(false);
+  const [compareAi, setCompareAi] = useState<CompareSummaryResponse | null>(null);
+  const [loadingCompareAi, setLoadingCompareAi] = useState<boolean>(false);
+
+  // Clear stale search results & comparison slots whenever centralized satellite changes
   useEffect(() => {
     setDiscoveredItems([]);
     setProviderStatuses([]);
     setSearchError(null);
     setActiveJob(null);
+    setCompareSlots([null, null]);
+    setCompareError(null);
   }, [selectedSensor]);
 
   const applyBbox = useCallback(
@@ -368,6 +443,270 @@ export function DataExplorerView() {
       );
     } finally {
       setFetchingItemId(null);
+    }
+  };
+
+  const allPreparedForSensor = scenes.filter(
+    (s) => s.sensor === selectedSensor && s.is_prepared,
+  );
+  // Allow choosing any prepared pass so both same-region and different-region comparisons work.
+  const readyScenesForSensor = allPreparedForSensor;
+  const filledCompareCount = compareSlots.filter(Boolean).length;
+
+  const isInCompareSlots = (sceneId: string) =>
+    compareSlots.some((s) => s?.scene_id === sceneId);
+
+  const handleToggleCompareItem = (item: SceneRecord) => {
+    setCompareError(null);
+    setCompareSlots((prev) => {
+      const existingIdx = prev.findIndex((s) => s?.scene_id === item.scene_id);
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        next[existingIdx] = null;
+        return next;
+      }
+      const emptyIdx = prev.findIndex((s) => s === null);
+      if (emptyIdx >= 0) {
+        const next = [...prev];
+        next[emptyIdx] = item;
+        return next;
+      }
+      if (prev.length < 4) {
+        return [...prev, item];
+      }
+      const next = [...prev];
+      next[next.length - 1] = item;
+      return next;
+    });
+  };
+
+  const handleAddCompareSlot = () => {
+    setCompareSlots((prev) => (prev.length < 4 ? [...prev, null] : prev));
+  };
+
+  const handleRemoveCompareSlot = (index: number) => {
+    setCompareSlots((prev) => {
+      if (prev.length <= 2) {
+        const next = [...prev];
+        next[index] = null;
+        return next;
+      }
+      return prev.filter((_, idx) => idx !== index);
+    });
+  };
+
+  const handleAssignSlotScene = (index: number, sceneId: string) => {
+    setCompareError(null);
+    if (!sceneId) {
+      setCompareSlots((prev) => {
+        const next = [...prev];
+        next[index] = null;
+        return next;
+      });
+      return;
+    }
+    const found =
+      allPreparedForSensor.find((s) => s.scene_id === sceneId) ??
+      discoveredItems.find((s) => s.scene_id === sceneId) ??
+      null;
+    if (!found) return;
+    setCompareSlots((prev) => {
+      const next = [...prev];
+      next[index] = found;
+      return next;
+    });
+  };
+
+  const ensureScenePreparedForCompare = async (
+    item: SceneRecord,
+  ): Promise<SceneRecord> => {
+    const existingPrepared = scenes.find(
+      (s) => s.scene_id === item.scene_id && s.is_prepared,
+    );
+    if (existingPrepared) return existingPrepared;
+    if (item.is_prepared) return item;
+    if (!parsedBbox) {
+      throw new Error("Plot a map area first before comparing online passes.");
+    }
+
+    let job = await startFetchJob({
+      sensor: item.sensor,
+      source_item_id: item.source_item_id,
+      aoi: { bbox: parsedBbox },
+      collection_id: item.collection_id,
+    });
+    setActiveJob(job);
+
+    for (let attempt = 0; attempt < 220; attempt++) {
+      if (
+        job.state === "ready" ||
+        job.state === "error" ||
+        job.state === "no-new-data"
+      ) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, attempt < 16 ? 450 : 900));
+      job = await getJobStatus(job.job_id);
+      setActiveJob(job);
+    }
+    if (job.state === "error" || !job.scene_id) {
+      throw new Error(job.message || `Could not download ${item.acquired_at.slice(0, 10)}.`);
+    }
+
+    setActiveJob({
+      ...job,
+      state: "running",
+      progress_if_known: 0.96,
+      message: `Preparing ${item.acquired_at.slice(0, 10)} crop heatmap…`,
+    });
+    await prepareScene(job.scene_id, {});
+    return { ...item, scene_id: job.scene_id, is_prepared: true };
+  };
+
+  const handleRunPassComparison = async () => {
+    const selected = compareSlots.filter((s): s is SceneRecord => s !== null);
+    if (selected.length < 2) {
+      setCompareError("Add at least 2 satellite passes to compare.");
+      return;
+    }
+
+    // Deduplicate by scene_id
+    const unique: SceneRecord[] = [];
+    for (const item of selected) {
+      if (!unique.some((u) => u.scene_id === item.scene_id)) {
+        unique.push(item);
+      }
+    }
+    if (unique.length < 2) {
+      setCompareError("Pick 2 different satellite dates to compare.");
+      return;
+    }
+
+    setComparing(true);
+    setCompareError(null);
+    setCompareAi(null);
+    setCompareDelta(null);
+
+    try {
+      const preparedList: SceneRecord[] = [];
+      for (const item of unique) {
+        const ready = await ensureScenePreparedForCompare(item);
+        preparedList.push(ready);
+      }
+      await refreshScenes();
+
+      // Fetch actual normalized cube bounds for every selected pass FIRST.
+      // If they share overlap, lock onto the exact shared region.
+      // If they cover different drawn regions, compare each region honestly side-by-side.
+      const metas = await Promise.all(
+        preparedList.map((scene) => getTileMetadata(scene.scene_id)),
+      );
+      const cubeBoxes = metas.map((m) => m.bbox_wgs84);
+
+      const sharedWithPlotted = parsedBbox
+        ? intersectBboxes([parsedBbox, ...cubeBoxes])
+        : null;
+      const sharedBbox = sharedWithPlotted ?? intersectBboxes(cubeBoxes);
+      const isDifferentRegions = sharedBbox === null;
+
+      const results: ComparedPassData[] = await Promise.all(
+        preparedList.map(async (scene, idx) => {
+          const perPassAoi = sharedBbox ? { bbox: sharedBbox } : null;
+          const [summary, intelligence] = await Promise.all([
+            postAnalysisSummary({ scene_id: scene.scene_id, aoi: perPassAoi }),
+            postAnalysisIntelligence({
+              scene_id: scene.scene_id,
+              aoi: perPassAoi,
+              max_clusters: 4,
+            }).catch(() => null),
+          ]);
+          return { scene, summary, intelligence, tileMetadata: metas[idx] };
+        }),
+      );
+
+      results.sort((a, b) =>
+        a.scene.acquired_at.localeCompare(b.scene.acquired_at),
+      );
+      setComparedPasses(results);
+
+      // Compute exact co-registered temporal delta ONLY when passes share the same region
+      let delta: DateToDateDelta | null = null;
+      if (!isDifferentRegions && sharedBbox) {
+        try {
+          const first = results[0].scene;
+          const last = results[results.length - 1].scene;
+          if (first.sensor === last.sensor && first.scene_id !== last.scene_id) {
+            const rep = await generateDistrictReport({
+              scene_id: last.scene_id,
+              comparison_scene_id: first.scene_id,
+              aoi: { bbox: sharedBbox },
+              scope_type: "user_aoi",
+              scope_name: areaLabel || "Compared Area",
+              top_k_zones: 3,
+              use_llm_wording: false,
+            });
+            delta = rep.temporal_delta ?? null;
+          }
+        } catch {
+          delta = null;
+        }
+      }
+      setCompareDelta(delta);
+      setCompareBbox(sharedBbox);
+      setCompareDifferentRegions(isDifferentRegions);
+      setActiveJob(null);
+      setCompareModalOpen(true);
+
+      // Fetch simple plain-English AI summary asynchronously while modal is open
+      setLoadingCompareAi(true);
+      const passFacts: ComparePassFact[] = results.map((r) => {
+        const pxHa = (r.summary.analysis_resolution_m ** 2) / 10000;
+        const hCnt = r.summary.severity_counts.healthy ?? 0;
+        const miCnt = r.summary.severity_counts.mild ?? r.summary.severity_counts.mild_stress ?? 0;
+        const moCnt = r.summary.severity_counts.moderate ?? r.summary.severity_counts.moderate_stress ?? 0;
+        const svCnt = r.summary.severity_counts.severe ?? r.summary.severity_counts.severe_stress ?? 0;
+        const cropHa = Math.max(0.1, r.summary.analyzed_area_ha);
+        return {
+          scene_id: r.scene.scene_id,
+          sensor: r.scene.sensor,
+          acquired_at: r.scene.acquired_at,
+          analyzed_crop_ha: r.summary.analyzed_area_ha,
+          healthy_ha: Number((hCnt * pxHa).toFixed(1)),
+          mild_ha: Number((miCnt * pxHa).toFixed(1)),
+          moderate_ha: Number((moCnt * pxHa).toFixed(1)),
+          severe_ha: Number((svCnt * pxHa).toFixed(1)),
+          stressed_pct: Number(((r.summary.potential_stress_area_ha / cropHa) * 100).toFixed(1)),
+          clear_sky_pct: r.intelligence?.cloud_mask.clear_sky_pct ?? r.summary.usable_coverage_pct,
+          cloud_masked_pct: r.intelligence?.cloud_mask.cloud_masked_pct ?? 0,
+          mean_ml_risk: r.intelligence?.mean_ml_risk_0_100 ?? null,
+          top_driver: r.intelligence?.feature_weights[0]?.label ?? null,
+        };
+      });
+
+      void fetch("/api/ai/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          passes: passFacts,
+          different_regions: isDifferentRegions,
+          delta_ndvi: delta?.mean_delta_ndvi ?? null,
+          delta_stress_pts: delta?.mean_delta_severity_0_100 ?? null,
+          days_between: delta?.days_between ?? null,
+        }),
+      })
+        .then(async (res) => {
+          if (res.ok) {
+            setCompareAi((await res.json()) as CompareSummaryResponse);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoadingCompareAi(false));
+    } catch (err) {
+      setCompareError(
+        err instanceof Error ? err.message : "Could not compare satellite passes.",
+      );
+    } finally {
+      setComparing(false);
     }
   };
 
@@ -702,6 +1041,132 @@ export function DataExplorerView() {
               </ul>
             )}
 
+            {/* 2-to-4 Satellite Pass Comparison Slots */}
+            <div className="atlas-soft-panel space-y-2.5 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <GitCompareArrows
+                    className="h-3.5 w-3.5 text-atlas-primary"
+                    aria-hidden="true"
+                  />
+                  <h3 className="font-heading text-xs font-semibold text-atlas-text">
+                    Compare Satellite Passes
+                  </h3>
+                  <span className="tabular-mono rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-atlas-primary shadow-sm">
+                    {filledCompareCount} / {compareSlots.length}
+                  </span>
+                </div>
+                {compareSlots.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={handleAddCompareSlot}
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-atlas-primary shadow-sm transition-colors hover:bg-atlas-primary hover:text-white"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    <span>Add Slot</span>
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[11px] text-atlas-muted">
+              Supports same-region dates or different drawn regions side by side.
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {compareSlots.map((slot, idx) => (
+                  <div
+                    key={`cmp-slot-${idx}`}
+                    className={`flex items-center justify-between gap-1.5 rounded-2xl border px-2.5 py-2 transition-colors ${
+                      slot
+                        ? "border-atlas-primary/40 bg-white shadow-sm"
+                        : "border-dashed border-atlas-border bg-white/60"
+                    }`}
+                  >
+                    {slot ? (
+                      <>
+                        <div className="min-w-0">
+                          <p className="tabular-mono truncate font-semibold text-atlas-text">
+                            #{idx + 1} · {slot.acquired_at.slice(0, 10)}
+                          </p>
+                          <p className="truncate text-[10px] text-atlas-muted">
+                            {slot.cloud_cover_pct !== null
+                              ? `${slot.cloud_cover_pct.toFixed(0)}% clouds`
+                              : "Cloud —"}{" "}
+                            · {slot.is_prepared ? "Ready" : "Will download"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCompareSlot(idx)}
+                          aria-label={`Remove pass from slot ${idx + 1}`}
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-atlas-muted transition-colors hover:bg-atlas-skySoft hover:text-atlas-text"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex w-full items-center gap-1">
+                        {readyScenesForSensor.length > 0 ? (
+                          <select
+                            aria-label={`Choose pass for comparison slot ${idx + 1}`}
+                            value=""
+                            onChange={(e) =>
+                              handleAssignSlotScene(idx, e.target.value)
+                            }
+                            className="w-full truncate bg-transparent text-[11px] text-atlas-muted focus:outline-none"
+                          >
+                            <option value="">
+                              Slot {idx + 1}: Pick ready pass…
+                            </option>
+                            {readyScenesForSensor.map((rs) => (
+                              <option key={rs.scene_id} value={rs.scene_id}>
+                                {rs.acquired_at.slice(0, 10)} (
+                                {rs.cloud_cover_pct !== null
+                                  ? `${rs.cloud_cover_pct.toFixed(0)}% cloud`
+                                  : "Ready"}
+                                )
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="truncate text-[11px] text-atlas-muted">
+                            Slot {idx + 1}: Add below
+                          </span>
+                        )}
+                        {compareSlots.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCompareSlot(idx)}
+                            aria-label={`Remove empty slot ${idx + 1}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-atlas-muted hover:text-atlas-text"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {compareError && (
+                <StatusBanner title="Comparison failed" detail={compareError} />
+              )}
+
+              <button
+                type="button"
+                disabled={comparing || filledCompareCount < 2}
+                onClick={() => void handleRunPassComparison()}
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-atlas-primary px-4 text-xs font-semibold text-white shadow-sm transition-all hover:bg-atlas-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {comparing
+                    ? "Preparing Comparison…"
+                    : `Compare ${Math.max(2, filledCompareCount)} Passes`}
+                </span>
+              </button>
+            </div>
+
             {/* Available Online Images */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -747,7 +1212,29 @@ export function DataExplorerView() {
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={fetchingItemId !== null}
+                              aria-pressed={isInCompareSlots(item.scene_id)}
+                              onClick={() => handleToggleCompareItem(item)}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                                isInCompareSlots(item.scene_id)
+                                  ? "border-atlas-primary bg-atlas-skySoft text-atlas-primary"
+                                  : "border-atlas-border bg-white text-atlas-text hover:border-atlas-primary/60 hover:text-atlas-primary"
+                              }`}
+                            >
+                              {isInCompareSlots(item.scene_id) ? (
+                                <>
+                                  <Check className="h-3 w-3" aria-hidden="true" />
+                                  <span>Added</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="h-3 w-3" aria-hidden="true" />
+                                  <span>Compare</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={fetchingItemId !== null || comparing}
                               onClick={() => void handleFetchAndOpen(item, false)}
                               className="rounded-full border border-atlas-border bg-white px-2.5 py-1.5 text-[11px] font-medium text-atlas-text transition-colors hover:border-atlas-primary/60 hover:text-atlas-primary disabled:opacity-50"
                             >
@@ -755,7 +1242,7 @@ export function DataExplorerView() {
                             </button>
                             <button
                               type="button"
-                              disabled={fetchingItemId !== null}
+                              disabled={fetchingItemId !== null || comparing}
                               onClick={() => void handleFetchAndOpen(item, true)}
                               className="inline-flex items-center gap-1 rounded-full bg-atlas-primary px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-atlas-primary/90 disabled:opacity-50"
                             >
@@ -849,6 +1336,17 @@ export function DataExplorerView() {
           </section>
         </div>
       )}
+
+      <PassCompareModal
+        open={compareModalOpen}
+        onClose={() => setCompareModalOpen(false)}
+        passes={comparedPasses}
+        temporalDelta={compareDelta}
+        aiSummary={compareAi}
+        loadingAi={loadingCompareAi}
+        aoiBbox={compareBbox}
+        differentRegions={compareDifferentRegions}
+      />
     </div>
   );
 }

@@ -843,15 +843,16 @@ export const AtlasMap = memo(function AtlasMap({
 
     if (lastFittedSceneRef.current !== sceneId && !viewport) {
       lastFittedSceneRef.current = sceneId;
+      const targetBounds = aoiBbox ?? tileMetadata.bbox_wgs84;
       map.fitBounds(
         [
-          [tileMetadata.bbox_wgs84[0], tileMetadata.bbox_wgs84[1]],
-          [tileMetadata.bbox_wgs84[2], tileMetadata.bbox_wgs84[3]],
+          [targetBounds[0], targetBounds[1]],
+          [targetBounds[2], targetBounds[3]],
         ],
         {
-          padding: 36,
+          padding: compact ? 18 : 36,
           duration: prefersReducedMotion() ? 0 : 650,
-          maxZoom: 14,
+          maxZoom: compact ? 15 : 14,
         },
       );
     }
