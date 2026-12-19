@@ -391,10 +391,18 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
 
       const matching = scenes.filter((item) => item.sensor === sensor);
       const current = scenes.find((item) => item.scene_id === selectedSceneId);
-      if (current && current.sensor !== sensor) {
-        setSelectedSceneId(null);
-        setSelectedDate(null);
+      if (!current || current.sensor !== sensor) {
+        const preparedMatch = matching
+          .filter((item) => item.is_prepared)
+          .sort((a, b) => b.acquired_at.localeCompare(a.acquired_at))[0];
         setSelectedPixel(null);
+        if (preparedMatch) {
+          setSelectedSceneId(preparedMatch.scene_id);
+          setSelectedDate(preparedMatch.acquired_at.slice(0, 10));
+        } else {
+          setSelectedSceneId(null);
+          setSelectedDate(null);
+        }
       }
 
       if (!loadingScenes && matching.length === 0) {

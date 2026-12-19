@@ -126,28 +126,77 @@ export function generateDistrictReport(
   });
 }
 
-export async function exportDistrictReport(
+export function bboxesOverlap(
+  a: readonly number[] | null | undefined,
+  b: readonly number[] | null | undefined,
+): boolean {
+  if (!a || !b || a.length < 4 || b.length < 4) return false;
+  return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+}
+
+export function resolveReportAoi(
+  region: { label: string; bbox: [number, number, number, number] } | null,
+  scene: { bbox?: [number, number, number, number] | null; acquired_at?: string } | null,
+): { aoi: AOIInput | null; scopeName: string; fellBackToScene: boolean } {
+  if (!region) {
+    return {
+      aoi: null,
+      scopeName: scene?.acquired_at
+        ? `Satellite Image (${scene.acquired_at.slice(0, 10)})`
+        : "Selected Satellite Image",
+      fellBackToScene: false,
+    };
+  }
+  if (scene?.bbox && !bboxesOverlap(region.bbox, scene.bbox)) {
+    return {
+      aoi: null,
+      scopeName: scene.acquired_at
+        ? `Satellite Image (${scene.acquired_at.slice(0, 10)})`
+        : "Selected Satellite Image",
+      fellBackToScene: true,
+    };
+  }
+  return {
+    aoi: { bbox: region.bbox },
+    scopeName: region.label,
+    fellBackToScene: false,
+  };
+}
+
+export function isNoOverlapError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes("no_pixel_overlap") ||
+    msg.includes("does not intersect") ||
+    msg.includes("do not overlap")
+  );
+}
+
+export function exportDistrictReport(
   payload: ReportRequest,
   format: ReportExportFormat,
   signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const response = await fetch(
-    `${API_BASE}/api/v1/reports/export?format=${encodeURIComponent(format)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal,
-    },
-  );
+  return (async () => {
+    const response = await fetch(
+      `${API_BASE}/api/v1/reports/export?format=${encodeURIComponent(format)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+      },
+    );
 
-  if (!response.ok) {
-    throw await parseApiError(response);
-  }
+    if (!response.ok) {
+      throw await parseApiError(response);
+    }
 
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename="?([^"]+)"?/i.exec(disposition);
-  const filename = match?.[1] ?? `spectraearth-report.${format}`;
-  const blob = await response.blob();
-  return { blob, filename };
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = /filename="?([^"]+)"?/i.exec(disposition);
+    const filename = match?.[1] ?? `spectraearth-report.${format}`;
+    const blob = await response.blob();
+    return { blob, filename };
+  })();
 }

@@ -9,10 +9,15 @@ import {
 } from "@/components/feedback/AiRecommendationCard";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
+import { WeatherIntelligenceCard } from "@/components/feedback/WeatherIntelligenceCard";
 import { AtlasMap } from "@/components/maps/AtlasMap";
 import { MapLegend } from "@/components/maps/MapLegend";
 import { ApiError } from "@/lib/api/client";
 import { queryPixel } from "@/lib/api/runtime";
+import {
+  fetchWeatherContext,
+  type WeatherContextResponse,
+} from "@/lib/api/weather";
 import type { PixelResponse } from "@/lib/api/types";
 import {
   formatIndicatorPlain,
@@ -184,6 +189,10 @@ export function SpectralMicroscopeView() {
   const [loadingAi, setLoadingAi] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  const [weatherData, setWeatherData] = useState<WeatherContextResponse | null>(null);
+  const [loadingWeather, setLoadingWeather] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+
   const requestCounterRef = useRef<number>(0);
   const activeAbortRef = useRef<AbortController | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
@@ -211,6 +220,57 @@ export function SpectralMicroscopeView() {
       setLatInput("");
     }
   }, [selectedPixel]);
+
+  // Fetch aligned Open-Meteo weather context for the inspected pixel & satellite pass date.
+  useEffect(() => {
+    if (!selectedPixel || !selectedSceneId) {
+      setWeatherData(null);
+      setWeatherError(null);
+      setLoadingWeather(false);
+      return;
+    }
+    const targetDate = (
+      pixelData?.acquired_at ??
+      selectedScene?.acquired_at ??
+      new Date().toISOString()
+    ).slice(0, 10);
+
+    const controller = new AbortController();
+    setLoadingWeather(true);
+    setWeatherError(null);
+    void fetchWeatherContext(
+      {
+        lat: selectedPixel.lat,
+        lon: selectedPixel.lon,
+        date: targetDate,
+        days: 30,
+        sceneId: selectedSceneId,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setWeatherData(res);
+          setLoadingWeather(false);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setWeatherData(null);
+          setWeatherError(
+            err instanceof Error ? err.message : "Could not load weather history.",
+          );
+          setLoadingWeather(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    selectedPixel,
+    selectedSceneId,
+    pixelData?.acquired_at,
+    selectedScene?.acquired_at,
+  ]);
 
   const executePixelQuery = useCallback(
     async (sceneId: string, lon: number, lat: number, clickTs: number) => {
@@ -1027,6 +1087,14 @@ export function SpectralMicroscopeView() {
                 </div>
               </details>
             </section>
+
+            {/* Weather Intelligence Overlay aligned to this pixel & observation date */}
+            <WeatherIntelligenceCard
+              data={weatherData}
+              loading={loadingWeather}
+              error={weatherError}
+              compact
+            />
 
             {/* Change Over Time Table */}
             <section

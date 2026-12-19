@@ -101,40 +101,56 @@ function buildOfflineSummary(input: RecommendRequest): RecommendResponse {
     obs.push("Leaf health (red-edge) is unavailable on Landsat 8/9.");
   }
 
-  let summary = `Crop looks healthy (${health}/100 health score).`;
+  let summary = `Crop looks healthy (${health}/100 health score) with no immediate stress warning on this date.`;
   let actions = [
-    "Continue your regular watering and scouting schedule.",
-    "Recheck after the next clear satellite pass.",
+    "Keep following your regular watering, scouting, and nutrition schedule.",
+    "Check one healthy row on foot during your weekly walk to confirm leaves look uniform.",
+    "Compare with the next clear satellite pass in 5 to 7 days to catch early shifts.",
   ];
 
   if (cat === "mild" || (stress >= 25 && stress < 45)) {
-    summary = `Early mild stress detected (${health}/100 health, ${stress}/100 stress).`;
+    summary = `Early mild crop stress detected (${health}/100 health, ${stress}/100 stress). Catching it now can prevent bigger yield loss later.`;
     actions = [
-      "Check topsoil moisture during your next visit to this patch.",
-      "Compare this spot against neighboring healthy rows.",
+      "Check soil moisture 10–15 cm below the surface at this exact GPS spot.",
+      "Compare leaf color and stiffness here against a healthier neighboring row.",
+      "Inspect drip lines, sprinklers, or furrow channels for uneven water flow.",
+      "Recheck this spot on the next clear satellite image to see if stress spreads.",
     ];
   } else if (cat === "moderate" || (stress >= 45 && stress < 70)) {
-    summary = `Moderate crop stress detected (${health}/100 health, ${stress}/100 stress).`;
+    summary = `Moderate crop stress detected (${health}/100 health, ${stress}/100 stress). Field verification is recommended within the next few days.`;
     actions = [
-      "Inspect irrigation lines, soil moisture, and uneven canopy growth here.",
-      "Check the Change Over Time table below to see if stress is worsening.",
+      "Walk this patch first and inspect root-zone moisture and leaf wilting.",
+      "Check irrigation delivery, soil compaction, and low-lying spots for waterlogging.",
+      "Look underneath leaves for early pest pressure or uneven crop stand.",
+      "Review the Weather card and Change Over Time table below to see if stress is rising.",
     ];
   } else if (cat === "severe" || stress >= 70) {
-    summary = `High crop stress detected (${health}/100 health, ${stress}/100 stress).`;
+    summary = `High crop stress detected (${health}/100 health, ${stress}/100 stress). Prioritize visiting this GPS location as soon as possible.`;
     actions = [
-      "Prioritize a field walk at this exact GPS spot soon.",
-      "Inspect for water shortage, root stress, pest damage, or standing loss.",
+      "Visit this exact coordinate first and inspect both topsoil and deeper root moisture.",
+      "Check for blocked irrigation, heat damage, root stress, pests, or bare gaps in the stand.",
+      "Document affected patch size with photos so you can track recovery after field action.",
+      "Cross-check nearby clusters on the map to see whether the issue is local or field-wide.",
     ];
+  }
+
+  if (input.sam_angle !== null && input.sam_angle > 0.18) {
+    obs.push(
+      `Light curve shape differs noticeably from healthy crops (${input.sam_angle.toFixed(2)} rad), pointing to mixed canopy or early stress.`,
+    );
+  }
+  if (input.trend_note) {
+    obs.push(`Recent trend context: ${input.trend_note}.`);
   }
 
   return {
     source: "offline",
     model: null,
     summary,
-    observations: obs.slice(0, 3),
-    actions,
+    observations: obs.slice(0, 4),
+    actions: actions.slice(0, 4),
     watchout:
-      "Satellite scores highlight where to inspect first; they do not confirm exact disease or nutrient ppm.",
+      "Satellite scores show where to check first and cannot confirm exact diseases, pests, or nutrient levels. Always confirm inside the field before applying treatments.",
     tokens_used: 0,
   };
 }
@@ -203,17 +219,17 @@ export async function POST(req: Request) {
     .join(", ");
 
   const prompt = [
-    "You are helping a farmer understand their crop check in very simple, friendly everyday English.",
-    "Rules: Avoid jargon and acronyms like NDVI, NDRE, NDMI, SAM. Use plain words (greenness, leaf health, moisture). Do NOT diagnose exact diseases or prescribe fertilizer/chemical doses. Keep every line under 16 words.",
+    "You are an experienced, helpful agronomist assistant explaining a satellite crop check to a farmer in clear, warm, detailed everyday English.",
+    "Rules: Avoid jargon and acronyms like NDVI, NDRE, NDMI, SAM. Use plain words (crop greenness, leaf health, moisture, light match). Reference the actual numbers smoothly where helpful. Do NOT diagnose exact diseases or prescribe chemical/fertilizer doses.",
     `Data: ${compactFacts}`,
-    'Return strict JSON: {"summary":"1 warm short headline","observations":["2 short plain bullets"],"actions":["2 simple things to check in the field"],"watchout":"1 gentle reminder to check in person"}',
+    'Return strict JSON: {"summary":"2 clear sentences summarizing overall crop health, strongest clue, and how urgently to inspect","observations":["3 to 4 detailed plain-English bullets explaining what greenness, leaf health, moisture, and light-curve match indicate together"],"actions":["3 to 4 practical step-by-step field checks including soil moisture depth, irrigation/drainage check, row comparison, and follow-up timing"],"watchout":"1 helpful reminder about weather context and checking in person before treatments"}',
   ].join("\n");
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 9000);
+    const timeout = setTimeout(() => controller.abort(), 11000);
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -221,8 +237,8 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 260,
+          temperature: 0.25,
+          maxOutputTokens: 520,
           responseMimeType: "application/json",
         },
       }),
@@ -254,10 +270,10 @@ export async function POST(req: Request) {
       summary: parsed.summary.trim(),
       observations: parsed.observations
         .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-        .slice(0, 3),
+        .slice(0, 4),
       actions: parsed.actions
         .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-        .slice(0, 3),
+        .slice(0, 4),
       watchout:
         typeof parsed.watchout === "string" && parsed.watchout.trim().length > 0
           ? parsed.watchout.trim()

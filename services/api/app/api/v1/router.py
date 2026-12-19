@@ -10,6 +10,7 @@ from app.api.v1.pixels import router as pixels_router
 from app.api.v1.reports import router as reports_router
 from app.api.v1.scenes import router as scenes_router
 from app.api.v1.tiles import router as tiles_router
+from app.api.v1.weather import router as weather_router
 
 router = APIRouter(prefix="/api/v1", tags=["v1"])
 router.include_router(scenes_router)
@@ -18,6 +19,7 @@ router.include_router(pixels_router)
 router.include_router(tiles_router)
 router.include_router(analysis_router)
 router.include_router(reports_router)
+router.include_router(weather_router)
 
 
 @router.get("/status")

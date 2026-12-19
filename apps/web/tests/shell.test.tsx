@@ -172,14 +172,17 @@ describe("Scientific Atlas Shell", () => {
     // Centralized Satellite Sources selector defaults to Sentinel-2 L2A and warns when switching to empty satellite
     const s2Btn = screen.getByRole("button", { name: /Sentinel-2 L2A/ });
     expect(s2Btn).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("button", { name: /Landsat 8\/9 L2/ }),
+    ).not.toBeInTheDocument();
 
-    const landsatBtn = screen.getByRole("button", { name: /Landsat 8\/9 L2/ });
-    fireEvent.click(landsatBtn);
-    expect(landsatBtn).toHaveAttribute("aria-pressed", "true");
+    const emitBtn = screen.getByRole("button", { name: /NASA EMIT L2A/ });
+    fireEvent.click(emitBtn);
+    expect(emitBtn).toHaveAttribute("aria-pressed", "true");
 
     await waitFor(() =>
       expect(
-        screen.getByText("No saved Landsat 8/9 L2 data yet"),
+        screen.getByText("No saved NASA EMIT L2A data yet"),
       ).toBeInTheDocument(),
     );
   });

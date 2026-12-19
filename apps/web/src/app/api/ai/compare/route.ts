@@ -109,10 +109,13 @@ function buildOfflineCompare(input: CompareRequest): CompareSummaryResponse {
 
   return {
     summary,
-    changes: changes.slice(0, 3),
-    recommendation,
+    changes: changes.slice(0, 4),
+    recommendation: [
+      ...recommendation,
+      "Log photos of any confirmed stress patch so you can verify recovery after irrigation or field care.",
+    ].slice(0, 3),
     watchout:
-      "Compare clear-sky dates when possible; satellite maps guide where to inspect first in person.",
+      "Compare clear-sky dates when possible; satellite maps guide where to inspect first in person before taking field action.",
     source: "offline",
   };
 }
@@ -167,14 +170,14 @@ export async function POST(req: Request) {
 
   const prompt = [
     body.different_regions
-      ? "Help a farmer compare two or more DIFFERENT farm regions shown in satellite crop health maps using simple, friendly everyday English."
-      : "Help a farmer compare these satellite crop health maps of the same area in very simple, friendly everyday English.",
-    "Rules: No jargon or acronyms (no NDVI/NDRE/NDMI/SAM). Focus on crop area, healthy vs stressed area, and cloud differences. Keep every bullet under 18 words. Do not diagnose diseases or prescribe chemicals.",
+      ? "Help a farmer compare two or more DIFFERENT farm regions shown in satellite crop health maps using clear, detailed, friendly everyday English."
+      : "Help a farmer compare these satellite crop health maps of the same area over time using clear, detailed, friendly everyday English.",
+    "Rules: No jargon or acronyms (no NDVI/NDRE/NDMI/SAM). Use actual hectare and percentage numbers smoothly to explain what stands out. Do not diagnose diseases or prescribe chemical doses.",
     body.different_regions
       ? "Note: These passes cover different locations, so compare which region looks healthier instead of claiming one field changed over time."
       : "",
     factLines.join("\n"),
-    'Return strict JSON: {"summary":"1 short clear headline","changes":["2-3 short plain bullets comparing the maps"],"recommendation":["2 simple field checks"],"watchout":"1 short reminder about checking in person"}',
+    'Return strict JSON: {"summary":"2 clear sentences summarizing the main takeaway and urgency","changes":["3 to 4 detailed plain-English bullets comparing healthy area, moderate/high stress area, cloud cover, and main stress clue"],"recommendation":["3 practical field-check steps based on these maps"],"watchout":"1 helpful reminder about weather, crop stage, and checking in person"}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -183,7 +186,7 @@ export async function POST(req: Request) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 9000);
+    const timeout = setTimeout(() => controller.abort(), 11000);
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -191,8 +194,8 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 280,
+          temperature: 0.25,
+          maxOutputTokens: 520,
           responseMimeType: "application/json",
         },
       }),
@@ -221,7 +224,7 @@ export async function POST(req: Request) {
       summary: parsed.summary.trim(),
       changes: parsed.changes
         .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-        .slice(0, 3),
+        .slice(0, 4),
       recommendation: parsed.recommendation
         .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
         .slice(0, 3),

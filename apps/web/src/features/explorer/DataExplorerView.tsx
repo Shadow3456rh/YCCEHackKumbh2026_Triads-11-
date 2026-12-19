@@ -23,6 +23,7 @@ import {
 } from "@/components/feedback/PassCompareModal";
 import { SceneRecoveryActions } from "@/components/feedback/SceneRecoveryActions";
 import { StatusBanner } from "@/components/feedback/StatusBanner";
+import { WeatherIntelligenceCard } from "@/components/feedback/WeatherIntelligenceCard";
 import { MapCompareView } from "@/components/maps/MapCompareView";
 import { MapLegend } from "@/components/maps/MapLegend";
 import type {
@@ -30,6 +31,10 @@ import type {
   CompareSummaryResponse,
 } from "@/app/api/ai/compare/route";
 import { generateDistrictReport, type DateToDateDelta } from "@/lib/api/reports";
+import {
+  fetchWeatherContext,
+  type WeatherContextResponse,
+} from "@/lib/api/weather";
 import {
   getTileMetadata,
   postAnalysisIntelligence,
@@ -290,6 +295,52 @@ export function DataExplorerView() {
     },
     [step, applyBbox, setSelectedPixel],
   );
+
+  const [weatherData, setWeatherData] = useState<WeatherContextResponse | null>(null);
+  const [loadingWeather, setLoadingWeather] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+
+  const weatherLat = parsedBbox ? (parsedBbox[1] + parsedBbox[3]) / 2 : null;
+  const weatherLon = parsedBbox ? (parsedBbox[0] + parsedBbox[2]) / 2 : null;
+  const weatherDate = selectedScene?.acquired_at?.slice(0, 10) ?? null;
+
+  useEffect(() => {
+    if (weatherLat === null || weatherLon === null) {
+      setWeatherData(null);
+      setWeatherError(null);
+      setLoadingWeather(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingWeather(true);
+    setWeatherError(null);
+    void fetchWeatherContext(
+      {
+        lat: weatherLat,
+        lon: weatherLon,
+        date: weatherDate,
+        days: 30,
+        sceneId: selectedSceneId,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setWeatherData(res);
+          setLoadingWeather(false);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setWeatherData(null);
+          setWeatherError(
+            err instanceof Error ? err.message : "Could not load weather history.",
+          );
+          setLoadingWeather(false);
+        }
+      });
+    return () => controller.abort();
+  }, [weatherLat, weatherLon, weatherDate, selectedSceneId]);
 
   const handleToggleDrawAoi = () => {
     setDrawAoiMode((prev) => {
@@ -1333,6 +1384,14 @@ export function DataExplorerView() {
             />
 
             <MapLegend layer={activeLayer} metadata={tileMetadata} />
+
+            <WeatherIntelligenceCard
+              data={weatherData}
+              loading={loadingWeather}
+              error={weatherError}
+              compact
+              title="Weather Intelligence Overlay"
+            />
           </section>
         </div>
       )}
